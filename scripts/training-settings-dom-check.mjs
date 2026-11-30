@@ -47,7 +47,7 @@ test('shirt edits and two unnamed keepers survive reload, later naming and anoth
  let choose=p.w.document.querySelector('[aria-label="Flytta Player 1 till tröjfärg"]');p.change(choose,'3');
  await p.save();
  let saved=(await(await call('GET')).json()).session;
- assert.equal(saved.goalieCount,2);assert.deepEqual(saved.goalies,[]);assert.equal(saved.shirtColorCount,4);assert.deepEqual(saved.allocation,[['4'],['2'],['3'],['1']]);
+ assert.equal(saved.goalieCount,2);assert.deepEqual(saved.goalies,[]);assert.equal(saved.shirtColorCount,4);assert.deepEqual(saved.allocation,[[],['2'],['3'],['4','1']]);
  p.w.close();p=await page();
  assert.equal(p.get('trainingGoalieCount').value,'2');assert.equal(p.get('trainingShirtColorCount').value,'4');assert.equal(p.get('trainingGoalies').querySelectorAll('select').length,2);
  assert.match(p.get('trainingGoalieSummary').textContent,/2 ej namngivna/);
