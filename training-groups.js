@@ -306,32 +306,32 @@
     // OCR can read the three mobile tab labels on one line and their counts on the next.
     return String(text||'').match(/^[ \t]*kommer(?:[ \t]+kan[ \t]+ej[ \t]+kallade)?[ \t]*(?:\r?\n[ \t]*)?(\d+)[ \t]*\+[ \t]*(\d+)\b/im);
   }
-  function importCandidates(text, importRoster){
+  function importCandidates(text, importRoster, {manual=false}={}){
     const leaderRoster=typeof leaders==='undefined'?[]:leaders;
     const coachNames=new Set([...coaches,...equipment].map(p=>normalized(p.full_name)));
     const staffNames=new Set([...coachNames,...leaderRoster.map(p=>normalized(p.full_name))]);
     const roster=importRoster||[...players.filter(p=>!staffNames.has(normalized(p.full_name))).map(p=>({...p,kind:'player'})),...coaches.map(p=>({...p,kind:'coach',equipmentIds:equipment.filter(person=>String(equipmentCoach(person)?.id)===String(p.id)).map(person=>String(person.id))})),...equipment.filter(p=>!equipmentCoach(p)).map(p=>({...p,kind:'equipment'})),...leaderRoster.filter(p=>!coachNames.has(normalized(p.full_name))).map(p=>({...p,kind:'leader'}))];
     const lines=String(text||'').split(/\n/).map(x=>x.trim()).filter(Boolean);
     const section=lines.findIndex(line=>/^anmalda(?:\s|$)/.test(normalized(line)));
-    // OCR often separates "Kommer" and "14+9" into different lines, or
-    // renders the counter as "Kommer 14 9" after punctuation removal.
-    const status=section<0?-1:lines.findIndex((line,i)=>i>section&&/^kommer(?:\s|$)/.test(normalized(line)));
-    // A missing OCR header must not silently turn a valid roster into zero matches.
-    // If the Anmälda heading was recognized, skip the invitation section.
-    const table=section<0?-1:lines.findIndex((line,i)=>i>section&&/^namn(?: |$)/.test(normalized(line)));
-    // Never scan invitation rows or a screenshot with missing attendance headers.
-    // A valid SvenskaLag screenshot must identify both Anmälda and Kommer.
-    if(section<0||status<0)return [];
-    // Mobile screenshots may show the three response tabs before the attendee rows.
-    // Skip only a complete tab-counter sequence immediately after Kommer.
+    const status=section<0?-1:lines.findIndex((line,i)=>i>section&&/^kommer(?: |$)/.test(normalized(line)));
+    const plainNames=manual&&lines.every(line=>!/(?:^| )(anmalda|anmalan|kommer|kan ej|kallade?|ej svarat)(?: |$)/.test(normalized(line)));
+    if(!plainNames&&(section<0||status<0))return [];
+
     let start=status+1;
-    const isCount=line=>/^\d+\s*(?:\+| )\s*\d+$/.test(normalized(line));
-    const isTab=(line,label)=>normalized(line)===label;
-    const horizontalTabs=normalized(lines[status])==='kommer kan ej kallade';
-    const horizontalCounts=/^\d+\s*\+\s*\d+\s+\d+\s*\+\s*\d+\s+\d+\s*\+\s*\d+\s*$/;
-    if(start<lines.length&&(isCount(lines[start])||(horizontalTabs&&horizontalCounts.test(lines[start]))))start++;
-    if(start+3<lines.length&&isTab(lines[start],'kan ej')&&isCount(lines[start+1])&&isTab(lines[start+2],'kallade')&&isCount(lines[start+3]))start+=4;
-    const relevant=lines.slice(table>=0&&table>start?table+1:start);
+    // Mobile tab labels and counters may be on the same line or on separate lines.
+    const isCount=line=>/^\d+(?: \d+){1,5}$/.test(line);
+    if(isCount(normalized(lines[start])))start++;
+    const tabEnd=(index,label)=>{
+      const line=normalized(lines[index]);
+      if(line===label&&isCount(normalized(lines[index+1])))return index+2;
+      if(line.startsWith(label+' ')&&isCount(line.slice(label.length+1)))return index+1;
+      return index;
+    };
+    const afterDeclined=tabEnd(start,'kan ej');
+    const afterInvited=tabEnd(afterDeclined,'kallade');
+    if(afterDeclined>start&&afterInvited>afterDeclined)start=afterInvited;
+    if(/^namn(?: |$)/.test(normalized(lines[start])))start++;
+    const relevant=lines.slice(start);
     const found=new Map();
     const skip=/^(kommer|kan ej|kallade|anmalda|anmalan|kalender|samling|svara senast|ej svarat)(?: |$)/;
     // Match each attendance entry against the active roster. Do not treat names
@@ -373,7 +373,7 @@
     return recognizeImages($('trainingImportImages').files,importCandidates,message=>{$('trainingImportStatus').textContent=message;});
   }
   async function recognizeImages(images,parse,setStatus){
-    const files=[...images].filter(f=>f.type.startsWith('image/'));
+    const files=[...images].filter(f=>f.type.startsWith('image/')||(!f.type&&/\.(png|jpe?g|webp|heic|heif)$/i.test(f.name)));
     if(!files.length)return '';
     const texts=[];
     if(window.Tesseract?.createWorker){
@@ -448,7 +448,7 @@
         try{const blocks=await detector.detect(bitmap);texts.push(blocks.map(b=>b.rawValue||'').join('\n'));}
         finally{bitmap.close();}
       }
-      return texts.join('\n');
+      return texts.join('\n__OCR_PASS__\n');
     }
     throw Error('Bildtolkning kunde inte startas. Kontrollera nätanslutningen eller skriv namnen manuellt.');
   }
@@ -472,21 +472,22 @@
       if(!players.length&&!coaches.length&&!equipment.length){clearImportImages();$('trainingImportStatus').textContent='Truppen måste hämtas först.';return;}
       importMatches=[];
       importSourceCount=null;
-      let text=$('trainingImportText').value;
+      const pasted=$('trainingImportText').value;
+      let detected='';
+      let imageError='';
       try{
-        const detected=await readImageText();
-        if(detected)text+=(text?'\n':'')+detected;
+        detected=await readImageText();
       }catch(error){
-        $('trainingImportStatus').textContent=(error.message||'Kunde inte läsa bildtext')+' Skriv namnen i textrutan.';
+        imageError='Bilden kunde inte läsas. ';
       }finally{
         clearImportImages();
       }
       // Parse each OCR pass independently: a 'Kan ej' tab in pass one must
       // not hide the 'Kommer' names recovered by the enlarged second pass.
-      const passes=text.split(/\n__OCR_PASS__\n/);
+      const passes=detected.split(/\n__OCR_PASS__\n/);
       const byPerson=new Map();
-      for(const pass of passes){
-        for(const person of importCandidates(pass)){
+      for(const [pass,manual] of [[pasted,true],...passes.map(pass=>[pass,false])]){
+        for(const person of importCandidates(pass,undefined,{manual})){
           const key=person.kind+':'+person.id;
           const existing=byPerson.get(key);
           if(!existing||person.exact)byPerson.set(key,person);
@@ -495,7 +496,7 @@
       importMatches=[...byPerson.values()];
       // SvenskaLag's "Kommer 14+9" is a source count, not an NSK roster count.
       // OCR may put the count on the following line.
-      const attendanceHeader=readAttendanceHeader(text);
+      const attendanceHeader=readAttendanceHeader([pasted,...passes].join('\n'));
       const sourcePlayers=attendanceHeader?Number(attendanceHeader[1]):null;
       const sourceStaff=attendanceHeader?Number(attendanceHeader[2]):null;
       importSourceCount=attendanceHeader?{players:sourcePlayers,staff:sourceStaff}:null;
@@ -507,9 +508,8 @@
         matchedPlayers!==sourcePlayers||matchedStaff!==sourceStaff
           ?' SvenskaLag anger '+sourcePlayers+' spelare och '+sourceStaff+' ledare/funktionärer.':'';
       const leaderNote=ignoredLeaders?' '+ignoredLeaders+' lagledare säkert identifierade, tas inte med i träningsplaneringen.':'';
-      text=''; // OCR output is never copied to a field or persisted.
       updateImportButton(importMatches);
-      $('trainingImportStatus').textContent=matchedSummary+countWarning+leaderNote+
+      $('trainingImportStatus').textContent=imageError+matchedSummary+countWarning+leaderNote+
         (importMatches.length?'':' Inga namn matchade. Kontrollera bilden eller ange ett namn per rad.');
     });
     $('trainingHall').addEventListener('change',()=>{
