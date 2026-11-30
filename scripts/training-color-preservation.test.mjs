@@ -26,3 +26,38 @@ test('automatic attendance colors respect two and four configured groups',async(
   const f=fixture({...base(),shirtColorCount:count,allocation});f.toggle('4',true);await f.api.queue();assert.deepEqual(f.saved().allocation,expected);
  }
 });
+
+test('distribution evens out assigned groups with minimal moves and excludes goalies',async()=>{
+ const f=fixture({...base(),selected:['1','2','3','4','5'],goalies:['5'],goalieCount:1,
+  allocation:[['1','2','3','4'],[],[]]});
+ f.api.distribute();
+ await f.api.queue();
+ assert.deepEqual(f.saved().allocation,[['1','2'],['4'],['3']]);
+ assert.deepEqual(f.saved().goalies,['5']);
+ assert.equal(f.writes(),1);
+});
+
+test('changing the color count balances all selected groups including yellow and blue',async()=>{
+ const f=fixture({...base(),selected:['1','2','3','4','5'],allocation:[['1','2','3','4','5'],[],[]]});
+ f.api.initImport();
+ const picker=f.get('trainingShirtColorCount');
+ for(const count of [5,6,2]){
+  picker.value=String(count);
+  picker.fire('change');
+  await f.api.queue();
+  const saved=f.saved(),sizes=saved.allocation.map(group=>group.length);
+  assert.equal(saved.shirtColorCount,count);
+  assert.equal(sizes.length,count);
+  assert(Math.max(...sizes)-Math.min(...sizes)<=1);
+  assert.deepEqual(saved.allocation.flat().sort(),['1','2','3','4','5']);
+ }
+});
+
+test('attendance import rebalances when the previous players are mostly in one group',async()=>{
+ const f=fixture({...base(),allocation:[['1','2','3'],[],[]]});
+ f.api.initImport();
+ f.api.import(['1','2','3','4']);
+ f.get('trainingImportApply').fire('click');
+ await f.api.queue();
+ assert.deepEqual(f.saved().allocation,[['1','2'],['4'],['3']]);
+});

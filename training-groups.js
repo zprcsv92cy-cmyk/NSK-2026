@@ -145,6 +145,15 @@
     allocation=Array.from({length:shirtColorCount},(_,i)=>(Array.isArray(allocation[i])?allocation[i]:[]).map(String).filter(id=>{if(!selected.has(id)||keepers.has(id)||seen.has(id))return false;seen.add(id);return true;}));
     for(const id of selected){if(keepers.has(id)||seen.has(id))continue;const smallest=allocation.reduce((best,group,i)=>group.length<allocation[best].length?i:best,0);allocation[smallest].push(id);seen.add(id);}
   }
+  function balanceColorGroups(){
+    preserveColorGroups();
+    for(;;){
+      const smallest=allocation.reduce((best,group,i)=>group.length<allocation[best].length?i:best,0);
+      const largest=allocation.reduce((best,group,i)=>group.length>allocation[best].length?i:best,0);
+      if(allocation[largest].length-allocation[smallest].length<=1)return;
+      allocation[smallest].push(allocation[largest].pop());
+    }
+  }
   function renderRoster() {
     const root=$('trainingRoster');root.replaceChildren();
     for(const p of players){
@@ -286,10 +295,10 @@
     }
   }
   function distribute(){
-    const previous=JSON.stringify(allocation);preserveColorGroups();
-    if(previous===JSON.stringify(allocation)){$('trainingStatus').textContent='Alla närvarande utespelare har redan en tröjfärg. Färgerna uppdateras automatiskt när närvaron ändras.';return;}
+    const previous=JSON.stringify(allocation);balanceColorGroups();
+    if(previous===JSON.stringify(allocation)){$('trainingStatus').textContent='Utespelarna är redan så jämnt fördelade som möjligt.';return;}
     persist();renderGroups();
-    $('trainingStatus').textContent='Tröjfärgerna är uppdaterade. Tidigare färgval behålls.';
+    $('trainingStatus').textContent='Utespelarna är jämnt fördelade över '+shirtColorCount+' tröjfärger.';
   }
 
   // Import is explicitly reviewed before any attendance state is changed.
@@ -607,7 +616,7 @@
     });
     $('trainingShirtColorCount').addEventListener('change',()=>{
       shirtColorCount=Number($('trainingShirtColorCount').value);
-      preserveColorGroups();persist();renderGroups();
+      balanceColorGroups();persist();renderGroups();
     });
     $('trainingImportApply').addEventListener('click',()=>{
       if(!importMatches.length||!loadedDate||$('trainingDate').value!==loadedDate||importDate!==loadedDate)return;
@@ -630,7 +639,7 @@
       selectedCoaches=new Set(approved.filter(p=>p.kind==='coach').map(p=>String(p.id)));
       selectedEquipment=new Set(approved.flatMap(p=>p.kind==='equipment'?[String(p.id)]:p.equipmentIds||[]));
       reconcileGoalieAttendance();
-      preserveColorGroups();persist();renderRoster();renderCoaches();renderEquipment();renderGoalieSelectors();renderGroups();
+      balanceColorGroups();persist();renderRoster();renderCoaches();renderEquipment();renderGoalieSelectors();renderGroups();
       resetImport();
       $('trainingImportStatus').textContent=approved.length+' deltagare markerade som Kommer. Tidigare närvaro har ersatts.';
       $('trainingImportText').value='';
