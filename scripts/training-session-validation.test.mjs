@@ -35,3 +35,11 @@ test('equipment attendance accepts only namespaced UUIDs in staff attendance, ne
  assert.equal(validateTrainingPayload({...good,selectedCoaches:['equipment:arbitrary']}),false);
  assert.equal(validateTrainingPayload({...good,selected:[id],goalies:[id]}),false);
 });
+
+test('training saves accept yellow and blue groups and reject seven colors',()=>{
+ const session={...good,selected:['1','2','3']};
+ assert.equal(validateTrainingPayload({...session,shirtColorCount:5,allocation:[[],[],[],[],['2']]}),true);
+ assert.equal(validateTrainingPayload({...session,shirtColorCount:6,allocation:[[],[],[],[],['2'],['3']]}),true);
+ assert.equal(validateTrainingPayload({...session,shirtColorCount:7}),false);
+ assert.equal(validateTrainingPayload({...session,allocation:[[],[],[],[],[],[],[]]}),false);
+});

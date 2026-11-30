@@ -1,6 +1,6 @@
 // Shared attendance; uploaded screenshots and OCR text are never persisted.
 (() => {
-  const palette = [{name:'Röd',hex:'#b11226',text:'#fff'},{name:'Vit',hex:'#fff',text:'#17181b'},{name:'Svart',hex:'#17181b',text:'#fff'},{name:'Grön',hex:'#17834b',text:'#fff'}];
+  const palette = [{name:'Röd',hex:'#b11226',text:'#fff'},{name:'Vit',hex:'#fff',text:'#17181b'},{name:'Svart',hex:'#17181b',text:'#fff'},{name:'Grön',hex:'#17834b',text:'#fff'},{name:'Gul',hex:'#facc15',text:'#17181b'},{name:'Blå',hex:'#1d4ed8',text:'#fff'}];
   const $ = id => document.getElementById(id);
   let players = [], coaches = [], equipment = [], leaders = [], team = '';
   let selectedEquipment = new Set();
@@ -59,7 +59,8 @@
       if(!response.session&&new URLSearchParams(location.search).get('date')===date&&['Lilla Hallen','Stora hallen'].includes(calendarHall))trainingHall=calendarHall;
       if(!trainingHall)trainingHall=fetchedHall;
       $('trainingHall').value=trainingHall;
-      shirtColorCount=[2,3,4].includes(Number(data.shirtColorCount))?Number(data.shirtColorCount):3;
+      const savedColorCount=Number(data.shirtColorCount);
+      shirtColorCount=Number.isInteger(savedColorCount)&&savedColorCount>=2&&savedColorCount<=palette.length?savedColorCount:3;
       $('trainingShirtColorCount').value=String(shirtColorCount);
       revision=Number(data.revision)||0;
       confirmedTraining=snapshot;
