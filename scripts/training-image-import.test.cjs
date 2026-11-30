@@ -127,13 +127,15 @@ test('SvenskaLag initials resolve compound surnames and Swedish names',()=>{
  assert.ok(matches.every(p=>!p.exact));
 });
 
-test('shirt colors support red/white, black and green in order',()=>{
+test('shirt colors support red, white, black, green, yellow and blue in order',()=>{
  assert.match(js,/let shirtColorCount = 3/);
  assert.match(js,/shirtColorCount=Number\(\$\('trainingShirtColorCount'\)\.value\)/);
- for(const n of ['2','3','4'])assert.ok(html.includes('value="'+n+'"'));
+ for(const n of ['2','3','4','5','6'])assert.ok(html.includes('value="'+n+'"'));
  assert.ok(js.indexOf("name:'Röd'")<js.indexOf("name:'Vit'"));
  assert.ok(js.indexOf("name:'Vit'")<js.indexOf("name:'Svart'"));
  assert.ok(js.indexOf("name:'Svart'")<js.indexOf("name:'Grön'"));
+ assert.ok(js.indexOf("name:'Grön'")<js.indexOf("name:'Gul'"));
+ assert.ok(js.indexOf("name:'Gul'")<js.indexOf("name:'Blå'"));
 });
 
 test('desktop table skips the response tabs and ignores a leading OCR table border',()=>{

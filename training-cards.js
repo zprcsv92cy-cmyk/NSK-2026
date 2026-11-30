@@ -11,7 +11,7 @@
   const name=id=>esc(names.get(String(id))||'Spelare saknas i truppen');
   const goalies=new Set((session.goalies||[]).map(String));
   const selected=new Set((session.selected||[]).map(String));
-  const colors=['Röd','Vit','Svart','Grön'];
+  const colors=['Röd','Vit','Svart','Grön','Gul','Blå'];
   const goalieNames=(session.goalies||[]).filter(id=>selected.has(String(id))).map(name);
   const unnamed=Math.max(0,(Number(session.goalieCount)||0)-goalieNames.length);
   if(unnamed)goalieNames.push(unnamed+(unnamed===1?' ej namngiven':' ej namngivna'));
@@ -20,7 +20,7 @@
   const assigned=new Set(groups.flat().map(String)),unassigned=[...selected].filter(id=>!goalies.has(id)&&!assigned.has(id));
   const extra=unassigned.length?'<section class="nsk-training-color"><h4>Utan tröjfärg</h4><ul>'+unassigned.map(id=>'<li>'+name(id)+'</li>').join('')+'</ul></section>':'';
   if(!groups.length)return html+'<p>Tröjfärger är inte fördelade ännu.</p>'+extra;
-  return html+'<div class="nsk-training-color-groups">'+groups.slice(0,4).map((ids,index)=>'<section class="nsk-training-color nsk-training-color-'+index+'"><h4>'+colors[index]+'</h4><ul>'+ids.filter(id=>selected.has(String(id))&&!goalies.has(String(id))).map(id=>'<li>'+name(id)+'</li>').join('')+'</ul></section>').join('')+extra+'</div>';
+  return html+'<div class="nsk-training-color-groups">'+groups.slice(0,colors.length).map((ids,index)=>'<section class="nsk-training-color nsk-training-color-'+index+'"><h4>'+colors[index]+'</h4><ul>'+ids.filter(id=>selected.has(String(id))&&!goalies.has(String(id))).map(id=>'<li>'+name(id)+'</li>').join('')+'</ul></section>').join('')+extra+'</div>';
  }
  function enrich(session,events){
   const hall=value=>String(value||'').trim().toLocaleLowerCase('sv-SE').replace(/ishallen/g,'hallen');
