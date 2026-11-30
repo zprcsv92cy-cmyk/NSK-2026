@@ -119,11 +119,14 @@
   }
   // The shell hosts editors in an iframe. Safari pans the outer viewport when
   // their keyboard opens, so checking only the outer activeElement is insufficient.
-  function editingViewport(doc=document){
+  const keyboardEditor='input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=date]):not([type=time]):not([type=month]):not([type=week]):not([type=datetime-local]):not([type=color]):not([type=range]):not([type=button]):not([type=submit]):not([type=reset]):not([readonly]),textarea:not([readonly]),[contenteditable]:not([contenteditable="false"])';
+  function editingViewport(doc=document,{focusOnly=false}={}){
+    // Training attendance stays navigable when an import field retains focus.
+    if(focusOnly&&doc.body?.classList.contains('training-page'))return false;
     try{
       const element=doc.activeElement;
-      if(element?.matches('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))return true;
-      if(element?.tagName==='IFRAME')return element.contentDocument?editingViewport(element.contentDocument):true;
+      if(element?.matches(keyboardEditor))return true;
+      if(element?.tagName==='IFRAME')return element.contentDocument?editingViewport(element.contentDocument,{focusOnly}):true;
     }catch{return true;}
     return false;
   }
@@ -133,7 +136,7 @@
     try{
       const element=doc.activeElement;
       if(element?.tagName==='IFRAME'){if(element.contentDocument)revealEditor(element.contentDocument);return;}
-      if(!element?.matches('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))return;
+      if(!element?.matches(keyboardEditor))return;
       const scroll=element.closest('.arena-scroll');if(!scroll)return;
       const field=element.getBoundingClientRect(),bounds=scroll.getBoundingClientRect();
       if(field.bottom>bounds.bottom-16)scroll.scrollTop+=field.bottom-bounds.bottom+16;
@@ -163,7 +166,7 @@
       document.documentElement.classList.toggle('nsk-keyboard-open',keyboard);
       // iOS standalone mode may shrink both viewport heights equally. Hide the
       // menu on editor focus as well, before keyboard dimensions are reported.
-      document.documentElement.classList.toggle('nsk-mobile-editing',mobile&&editing&&window.parent===window);
+      document.documentElement.classList.toggle('nsk-mobile-editing',mobile&&window.parent===window&&(keyboard||editingViewport(document,{focusOnly:true})));
       const values={'--nsk-app-height':Math.round(keyboard?viewport.height:window.innerHeight)+'px',
         '--nsk-app-top':Math.round(keyboard?viewport.offsetTop:0)+'px'};
       for(const [name,value] of Object.entries(values)){
@@ -175,7 +178,7 @@
       if(mobile&&!editing&&unzoomed&&window.scrollY!==0)window.scrollTo({top:0,left:0,behavior:'instant'});
     };
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(sync);};
-    for(const event of ['resize','orientationchange','pageshow','scroll'])window.addEventListener(event,schedule,{passive:true});
+    for(const event of ['resize','orientationchange','pageshow','scroll','focus'])window.addEventListener(event,schedule,{passive:true});
     window.visualViewport?.addEventListener('resize',schedule,{passive:true});
     window.visualViewport?.addEventListener('scroll',schedule,{passive:true});
     for(const event of ['focusin','focusout'])document.addEventListener(event,()=>{schedule();setTimeout(schedule,150);setTimeout(schedule,500);});
