@@ -454,6 +454,7 @@
     throw Error('Bildtolkning kunde inte startas. Kontrollera nätanslutningen eller skriv namnen manuellt.');
   }
   let importSourceCount=null;
+  let importDate='';
   function updateImportButton(matches){
     $('trainingImportApply').disabled=!matches.some(person=>person.kind!=='leader');
   }
@@ -462,17 +463,25 @@
     function clearImportImages(){
       $('trainingImportImages').value='';
     }
-    $('trainingImportImages').addEventListener('change',()=>{
-      // No preview is created: screenshots are only read transiently for OCR.
+    let readSequence=0;
+    function resetImport(){
+      readSequence++;
       $('trainingImportApply').disabled=true;
+      $('trainingImportStatus').textContent='';
       importMatches=[];
       importSourceCount=null;
-    });
+      importDate='';
+    }
+    $('trainingImportImages').addEventListener('change',resetImport);
+    $('trainingImportText').addEventListener('input',resetImport);
+    $('trainingCalendar').addEventListener('change',resetImport);
+    $('trainingDate').addEventListener('change',resetImport);
     $('trainingImportRead').addEventListener('click',async()=>{
-      $('trainingImportApply').disabled=true;
+      resetImport();
+      const sequence=readSequence;
+      const date=$('trainingDate').value;
       if(!players.length&&!coaches.length&&!equipment.length){clearImportImages();$('trainingImportStatus').textContent='Truppen måste hämtas först.';return;}
-      importMatches=[];
-      importSourceCount=null;
+      if(!date||date!==loadedDate){$('trainingImportStatus').textContent='Vänta tills den valda träningen har lästs in.';return;}
       const pasted=$('trainingImportText').value;
       let detected='';
       let imageError='';
@@ -481,8 +490,10 @@
       }catch(error){
         imageError='Bilden kunde inte läsas. ';
       }finally{
-        clearImportImages();
+        if(sequence===readSequence)clearImportImages();
       }
+      if(sequence!==readSequence||date!==loadedDate||date!==$('trainingDate').value)return;
+      importDate=date;
       // Parse each OCR pass independently: a 'Kan ej' tab in pass one must
       // not hide the 'Kommer' names recovered by the enlarged second pass.
       const passes=detected.split(/\n__OCR_PASS__\n/);
@@ -522,26 +533,27 @@
       preserveColorGroups();persist();renderGroups();
     });
     $('trainingImportApply').addEventListener('click',()=>{
-      if(!importMatches.length)return;
+      if(!importMatches.length||!loadedDate||$('trainingDate').value!==loadedDate||importDate!==loadedDate)return;
       const approved=importMatches.filter(person=>person.kind!=='leader');
       if(!approved.length)return;
       const sourceCount=importSourceCount;
       const approvedPlayers=approved.filter(p=>p.kind==='player').length;
-      const approvedStaff=approved.filter(p=>p.kind!=='player'&&p.kind!=='leader').length;
-      if(!sourceCount||approvedPlayers!==sourceCount.players||approvedStaff!==sourceCount.staff){
-        const reason=sourceCount?'SvenskaLag anger '+sourceCount.players+' spelare och '+sourceCount.staff+' ledare, men importen innehåller '+approvedPlayers+' spelare och '+approvedStaff+' ledare.':'Antalet deltagare från SvenskaLag kunde inte verifieras.';
-        if(!window.confirm(reason+'\n\nImporten ersätter ALL tidigare närvaro för denna träning. Vill du fortsätta ändå?'))return;
-      }
+      const matchedStaff=importMatches.length-approvedPlayers;
+      const countWarning=!sourceCount?'Antalet anmälda i Svenskalag kunde inte verifieras.\n\n':
+        approvedPlayers!==sourceCount.players||matchedStaff!==sourceCount.staff
+          ?'Svenskalag visar '+sourceCount.players+' spelare och '+sourceCount.staff+' ledare. '+approvedPlayers+' spelare och '+matchedStaff+' ledare matchades.\n\n':'';
+      const roles={player:'Spelare',coach:'Tränare',equipment:'Materialförvaltare'};
+      const names=approved.map(person=>roles[person.kind]+(person.equipmentIds?.length?' och materialförvaltare':'')+' · '+person.full_name);
+      const review='Kontrollera att fliken Kommer är vald i Svenskalag och att namnen nedan stämmer.\n\n';
+      if(!window.confirm(review+countWarning+names.join('\n')+'\n\nImportera '+approved.length+' personer och ersätta tidigare närvaro för '+loadedDate+'?'))return;
       // A new confirmed import replaces the previous attendance for this date.
       selected=new Set(approved.filter(p=>p.kind==='player').map(p=>String(p.id)));
       selectedCoaches=new Set(approved.filter(p=>p.kind==='coach').map(p=>String(p.id)));
       selectedEquipment=new Set(approved.flatMap(p=>p.kind==='equipment'?[String(p.id)]:p.equipmentIds||[]));
       reconcileGoalieAttendance();
       preserveColorGroups();persist();renderRoster();renderCoaches();renderEquipment();renderGoalieSelectors();renderGroups();
-      $('trainingImportStatus').textContent=approved.filter(p=>p.kind!=='leader').length+' deltagare markerade som Kommer. Tidigare närvaro har ersatts.';
-      $('trainingImportApply').disabled=true;
-      importMatches=[];
-      importSourceCount=null;
+      resetImport();
+      $('trainingImportStatus').textContent=approved.length+' deltagare markerade som Kommer. Tidigare närvaro har ersatts.';
       $('trainingImportText').value='';
       clearImportImages();
     });
