@@ -83,7 +83,7 @@ test('OCR matches first name and surname initial within noisy lines',()=>{
 test('attendance parsing matches abbreviated Swedish names and excludes non-attendees',()=>{
  const vm=require('node:vm');
  const begin=js.indexOf('  const normalized =');
- const end=js.indexOf('  async function readImageText()',begin);
+ const end=js.indexOf('  async function readImageText(',begin);
  assert.ok(begin>=0&&end>begin);
  const roster=[
   {id:1,full_name:'Peter Hasselberg'},
@@ -113,7 +113,7 @@ test('SvenskaLag 14+9 count accepts inline or wrapped whitespace',()=>{
 test('SvenskaLag initials resolve compound surnames and Swedish names',()=>{
  const vm=require('node:vm');
  const begin=js.indexOf('  const normalized =');
- const end=js.indexOf('  async function readImageText()',begin);
+ const end=js.indexOf('  async function readImageText(',begin);
  const context={players:[
   {id:1,full_name:'Noé Bonnafous Sand'},
   {id:2,full_name:'Oliver Johansson Zoumblios'},
@@ -140,7 +140,7 @@ test('shirt colors support red, white, black, green, yellow and blue in order',(
 
 test('desktop table skips the response tabs and ignores a leading OCR table border',()=>{
  const vm=require('node:vm');
- const begin=js.indexOf('  const normalized ='),end=js.indexOf('  async function readImageText()',begin);
+ const begin=js.indexOf('  const normalized ='),end=js.indexOf('  async function readImageText(',begin);
  const context={players:[{id:1,full_name:'Anna Testsson'},{id:2,full_name:'Erik Exempelsson'}],equipment:[],coaches:[{id:3,full_name:'Patrik Ledarsson'}]};
  vm.createContext(context);vm.runInContext(js.slice(begin,end)+';globalThis.parseAttendance=importCandidates;',context);
  const result=context.parseAttendance('Anmälan\nErik Exempelsson Kan ej\nAnmälda\nKan ej Kallade\n4+5 4+3\nNamn Anmäld\n| Anna Testsson 20 okt, 20:14\nPatrik Ledarsson | Tränare 20 okt, 21:00');
@@ -149,7 +149,7 @@ test('desktop table skips the response tabs and ignores a leading OCR table bord
 
 test('Kommer matches equipment managers separately and excludes Kan ej',()=>{
  const vm=require('node:vm');
- const start=js.indexOf('  const normalized =');const end=js.indexOf('  async function readImageText()',start);
+ const start=js.indexOf('  const normalized =');const end=js.indexOf('  async function readImageText(',start);
  const context={players:[],coaches:[],equipment:[{id:'12345678-1234-1234-1234-123456789abc',full_name:'Anna Testsson'}]};
  vm.runInNewContext(js.slice(start,end)+';this.parse=importCandidates;',context);
  const matched=context.parse('Anmälda\nKommer 0+1\nNamn\nAnna Testsson | Materialare\nKan ej\nErik Exempelsson');
@@ -157,7 +157,7 @@ test('Kommer matches equipment managers separately and excludes Kan ej',()=>{
 });
 
 test('a coach with material duties is one safe import match carrying both roles; leaders are recognized separately',()=>{
- const vm=require('node:vm'),start=js.indexOf('  const normalized ='),end=js.indexOf('  async function readImageText()',start);
+ const vm=require('node:vm'),start=js.indexOf('  const normalized ='),end=js.indexOf('  async function readImageText(',start);
  const context={players:[{id:1,full_name:'Anna Spelare'}],coaches:[{id:8,full_name:'Patrik Tränare'}],equipment:[{id:'material-8',coach_id:8,full_name:'Patrik Tränare'},{id:'material-9',full_name:'Erik Material'}],leaders:[{id:'leader-1',full_name:'Lisa Lagledare'}]};
  vm.runInNewContext(js.slice(start,end)+';this.parse=importCandidates;',context);
  const matches=context.parse('Anmälda\nKommer 1+3\nAnna Spelare\nPatrik Tränare\nErik Material\nLisa Lagledare\nKan ej\nAnnan Person');

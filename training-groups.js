@@ -419,14 +419,22 @@
       return verifyAttendanceTab(tsv,canvas.width,canvas.height,(top,height)=>ctx.getImageData(0,top,canvas.width,height).data);
     }finally{bitmap.close();canvas.width=0;canvas.height=0;}
   }
-  async function readImageText(){
-    return recognizeImages($('trainingImportImages').files,importCandidates,message=>{$('trainingImportStatus').textContent=message;},{verifyTab:true});
+  function croppedAttendanceText(text){
+    const labels=String(text||'').split(/\r?\n/).map(normalized);
+    if(labels.some(line=>/^(?:anmalan|kan ej|kallade?|ej svarat)(?: |$)/.test(line)||
+      /^kommer .*\b(?:kan ej|kallade?)\b/.test(line)))return null;
+    return 'Anmälda\nKommer\n'+text;
   }
-  async function recognizeImages(images,parse,setStatus,{verifyTab=false}={}){
+  async function readImageText(onCropped){
+    return recognizeImages($('trainingImportImages').files,importCandidates,message=>{$('trainingImportStatus').textContent=message;},{verifyTab:true,onCropped});
+  }
+  async function recognizeImages(images,parse,setStatus,{verifyTab=false,onCropped}={}){
     const files=[...images].filter(f=>f.type.startsWith('image/')||(!f.type&&/\.(png|jpe?g|webp|heic|heif)$/i.test(f.name)));
     if(!files.length)return '';
     if(verifyTab&&files.length!==1)throw Error('Välj en skärmbild som visar hela Kommer-listan.');
     const texts=[];
+    let cropped=false;
+    const prepare=text=>cropped?croppedAttendanceText(text):text;
     if(window.Tesseract?.createWorker){
       // OCR runs locally in a Web Worker; do not send children's images to an OCR API.
       const worker=await window.Tesseract.createWorker('swe');
@@ -436,10 +444,10 @@
         for(let i=0;i<files.length;i++){
           setStatus('Läser bild '+(i+1)+' av '+files.length+'…');
           const result=await worker.recognize(files[i],{}, {tsv:verifyTab});
-          if(verifyTab&&!await verifyAttendanceImage(files[i],result.data?.tsv)){
-            throw Error('Fliken Kommer kunde inte verifieras. Välj Kommer i Svenskalag och ta en ny mobilbild där alla flikar syns.');
-          }
-          texts.push(result.data?.text||'');
+          const text=result.data?.text||'';
+          if(verifyTab&&!await verifyAttendanceImage(files[i],result.data?.tsv))cropped=true;
+          texts.push(text);
+          if(prepare(text)===null)throw Error('Fliken Kommer kunde inte verifieras. Välj Kommer i Svenskalag och ta en ny bild.');
           // Retry with different in-memory image transformations until the
           // independently verified SvenskaLag player total is matched.
           let bitmap;
@@ -454,7 +462,7 @@
             const collect=()=>{
               recognized.clear();
               for(const pass of texts){
-                for(const person of parse(pass)){
+                for(const person of parse(prepare(pass)||'')){
                   recognized.set(person.kind+':'+person.id,person);
                 }
               }
@@ -493,7 +501,10 @@
           finally{bitmap?.close();}
         }
       }finally{await worker.terminate();}
-      return texts.join('\n__OCR_PASS__\n');
+      const prepared=texts.map(prepare);
+      if(prepared.includes(null))throw Error('Fliken Kommer kunde inte verifieras. Välj Kommer i Svenskalag och ta en ny bild.');
+      if(cropped)onCropped?.();
+      return prepared.join('\n__OCR_PASS__\n');
     }
     if(!verifyTab&&typeof window.TextDetector==='function'){
       const detector=new window.TextDetector();
@@ -508,6 +519,7 @@
   }
   let importSourceCount=null;
   let importDate='';
+  let importCropped=false;
   function updateImportButton(matches){
     $('trainingImportApply').disabled=!matches.some(person=>person.kind!=='leader');
   }
@@ -524,6 +536,7 @@
       importMatches=[];
       importSourceCount=null;
       importDate='';
+      importCropped=false;
     }
     $('trainingImportImages').addEventListener('change',resetImport);
     $('trainingImportText').addEventListener('input',resetImport);
@@ -538,9 +551,10 @@
       const fromImage=$('trainingImportImages').files.length>0;
       const pasted=fromImage?'':$('trainingImportText').value;
       let detected='';
+      let cropped=false;
       let imageError='';
       try{
-        detected=await readImageText();
+        detected=await readImageText(()=>{cropped=true;});
       }catch(error){
         imageError=(error.message||'Bilden kunde inte läsas.')+' ';
       }finally{
@@ -548,6 +562,7 @@
       }
       if(sequence!==readSequence||date!==loadedDate||date!==$('trainingDate').value)return;
       importDate=date;
+      importCropped=cropped;
       // Parse each OCR pass independently: a 'Kan ej' tab in pass one must
       // not hide the 'Kommer' names recovered by the enlarged second pass.
       const passes=detected.split(/\n__OCR_PASS__\n/);
@@ -574,7 +589,10 @@
         matchedPlayers!==sourcePlayers||matchedStaff!==sourceStaff
           ?' SvenskaLag anger '+sourcePlayers+' spelare och '+sourceStaff+' ledare/funktionärer.':'';
       const leaderNote=ignoredLeaders?' '+ignoredLeaders+' lagledare säkert identifierade, tas inte med i träningsplaneringen.':'';
-      if(fromImage&&(!attendanceHeader||matchedPlayers!==sourcePlayers||matchedStaff!==sourceStaff)){
+      const incompleteImage=attendanceHeader
+        ?matchedPlayers!==sourcePlayers||matchedStaff!==sourceStaff
+        :!cropped;
+      if(fromImage&&incompleteImage){
         importMatches=[];
         $('trainingImportStatus').textContent=imageError||matchedSummary+countWarning+' Importen stoppades. Välj en bild där hela Kommer-listan syns.';
         return;
@@ -603,7 +621,9 @@
           ?'Svenskalag visar '+sourceCount.players+' spelare och '+sourceCount.staff+' ledare. '+approvedPlayers+' spelare och '+matchedStaff+' ledare matchades.\n\n':'';
       const roles={player:'Spelare',coach:'Tränare',equipment:'Materialförvaltare'};
       const names=approved.map(person=>roles[person.kind]+(person.equipmentIds?.length?' och materialförvaltare':'')+' · '+person.full_name);
-      const review='Kontrollera att fliken Kommer är vald i Svenskalag och att namnen nedan stämmer.\n\n';
+      const review=importCropped
+        ?'Bekräfta att bilden visar hela Kommer-listan och att samtliga namn nedan stämmer.\n\n'
+        :'Kontrollera att fliken Kommer är vald i Svenskalag och att namnen nedan stämmer.\n\n';
       if(!window.confirm(review+countWarning+names.join('\n')+'\n\nImportera '+approved.length+' personer och ersätta tidigare närvaro för '+loadedDate+'?'))return;
       // A new confirmed import replaces the previous attendance for this date.
       selected=new Set(approved.filter(p=>p.kind==='player').map(p=>String(p.id)));

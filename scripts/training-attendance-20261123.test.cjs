@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const js=fs.readFileSync('training-groups.js','utf8');
 const begin=js.indexOf('  const normalized =');
-const end=js.indexOf('  async function readImageText()',begin);
+const end=js.indexOf('  async function readImageText(',begin);
 function parse(text,players,coaches=[]){
  const context={players,coaches,equipment:[],leaders:[]};
  vm.createContext(context);
@@ -148,4 +148,17 @@ test('mobile image requires the green underline under Kommer, irrespective of ma
  assert.equal(simulate([[0,94],[1,95]]),false);
  assert.equal(simulate([]),false);
  assert.equal(context.verify('',width,height,()=>assert.fail('unable to locate tabs')),false);
+});
+
+test('cropped Kommer lists preserve roster matching and reject other response labels',()=>{
+ const context={players:[{id:1,full_name:'Ada Holm'}],coaches:[{id:2,full_name:'Sam Ek'}],equipment:[{id:'material-3',full_name:'Kim Lund'}]};
+ const start=js.indexOf('  function croppedAttendanceText(');
+ const end=js.indexOf('  async function readImageText(',start);
+ vm.createContext(context);
+ vm.runInContext(js.slice(begin,end)+';this.prepare=croppedAttendanceText;this.parse=importCandidates;',context);
+ const text='Ada H\nSam E | Tränare\nKim L | Materialförvaltare';
+ assert.deepEqual([...context.parse(context.prepare(text)).map(p=>p.kind)],['player','coach','equipment']);
+ for(const header of ['Kan ej','Kallade','Anmälan','Kommer Kan ej Kallade']){
+  assert.equal(context.prepare(header+'\n'+text),null);
+ }
 });
