@@ -30,13 +30,13 @@ test('selected screenshots are discarded and never previewed or stored',()=>{
  assert.doesNotMatch(js,/createObjectURL\(/);
  assert.match(js,/function clearImportImages\(\)/);
  assert.match(js,/trainingImportImages'\)\.value=''/);
- assert.match(js,/finally\s*\{\s*clearImportImages\(\)/);
+ assert.match(js,/finally\s*\{\s*if\(sequence===readSequence\)clearImportImages\(\)/);
  assert.doesNotMatch(js,/trainingImportText'\)\.value=text/);
 });
 
 test('privacy: image input is cleared on early exit and when replacing selection',()=>{
  assert.match(js,/if\(!players\.length&&!coaches\.length&&!equipment\.length\)\{clearImportImages\(\)/);
- assert.match(js,/trainingImportImages'\)\.addEventListener\('change',[\s\S]*?importMatches=\[\]/);
+ assert.match(js,/trainingImportImages'\)\.addEventListener\('change',resetImport\)/);
 });
 
 test('training restore remains async for shared API loading',()=>{
@@ -70,7 +70,7 @@ test('import uses a summary and asks before applying incomplete attendance',()=>
  assert.doesNotMatch(html,/id="trainingImportReview"/);
  assert.match(js,/const approved=importMatches\.filter\(person=>person\.kind!=='leader'\)/);
  assert.match(js,/approvedPlayers!==sourceCount\.players/);
- assert.match(js,/approvedStaff!==sourceCount\.staff/);
+ assert.match(js,/matchedStaff!==sourceCount\.staff/);
  assert.match(js,/window\.confirm\(/);
 });
 
