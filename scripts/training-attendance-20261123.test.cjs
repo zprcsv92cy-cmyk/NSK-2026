@@ -106,3 +106,22 @@ test('mobile OCR reads horizontal tab counts and joins split-name candidates saf
  assert.deepEqual([...count.slice(1)],['2','1']);
  assert.deepEqual([...matches.map(({id,exact})=>[id,exact])],[[1,false],[5,false]]);
 });
+
+test('mobile tab counters can be inline or split without importing declined names',()=>{
+ const players=[{id:1,full_name:'Alex Lind'},{id:2,full_name:'Kim Lund'}];
+ for(const tabs of ['Kan ej 1+0\nKallade 2+0','Kan ej\n1+0\nKallade 2+0']){
+  const result=parse('Anmälda\nKommer 1+0\n'+tabs+'\nAlex L\nKan ej 1+0\nKim L',players);
+  assert.deepEqual([...result.map(person=>person.id)],[1]);
+ }
+});
+
+test('manually pasted names work without making headerless image scans eligible',()=>{
+ const roster=[{id:1,kind:'player',full_name:'Alex Lind'},{id:2,kind:'coach',full_name:'Kim Lund'}];
+ const context={players:[],coaches:[],equipment:[]};
+ vm.createContext(context);
+ vm.runInContext(js.slice(begin,end)+';globalThis.parse=importCandidates;',context);
+ const names='Alex L\nKim Lund';
+ assert.deepEqual([...context.parse(names,roster,{manual:true}).map(person=>person.id)],[1,2]);
+ assert.equal(context.parse(names,roster).length,0);
+ assert.equal(context.parse('Alex L\nKim Lund Kallad',roster,{manual:true}).length,0);
+});

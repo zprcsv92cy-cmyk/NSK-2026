@@ -208,7 +208,7 @@
   clearImportReview();
   importRead.disabled=importImages.disabled=importText.disabled=open.disabled=true;
   const roster=source.players.map(player=>({id:player.id,full_name:player.name,kind:'player'}));
-  const parse=text=>window.NSKAttendanceImport.importCandidates(text,roster);
+  const parse=(text,manual=false)=>window.NSKAttendanceImport.importCandidates(text,roster,{manual});
   const updateStatus=message=>{importStatus.textContent=message;};
   const pasted=importText.value;
   let detected='';
@@ -222,8 +222,8 @@
   }
   if(history!==source||source.current!==session()||!section.isConnected)return;
   const matches=new Map();
-  for(const pass of [pasted,...detected.split('\n__OCR_PASS__\n')]){
-   for(const player of parse(pass))matches.set(String(player.id),player);
+  for(const [pass,manual] of [[pasted,true],...detected.split('\n__OCR_PASS__\n').map(pass=>[pass,false])]){
+   for(const player of parse(pass,manual))matches.set(String(player.id),player);
   }
   for(const player of matches.values()){
    const row=document.createElement('div');
