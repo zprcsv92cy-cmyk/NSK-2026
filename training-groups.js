@@ -370,12 +370,62 @@
     }
     return [...found.values()];
   }
-  async function readImageText(){
-    return recognizeImages($('trainingImportImages').files,importCandidates,message=>{$('trainingImportStatus').textContent=message;});
+  function verifyAttendanceTab(tsv,width,height,readPixels){
+    // In the mobile layout Svenskalag underlines the active tab in green.
+    // OCR text has all three tab names, regardless of which one is active.
+    const rows=new Map();
+    for(const line of String(tsv||'').split(/\r?\n/)){
+      const [level,page,block,paragraph,row,,left,top,w,h,,text]=line.split('\t');
+      if(level!=='5')continue;
+      const key=[page,block,paragraph,row].join(':');
+      if(!rows.has(key))rows.set(key,[]);
+      rows.get(key).push({text:normalized(text),x:Number(left),y:Number(top),w:Number(w),h:Number(h)});
+    }
+    const candidates=[...rows.values()].filter(words=>words.map(word=>word.text).join(' ')==='kommer kan ej kallade');
+    if(candidates.length!==1)return false;
+    const [kommer,kan,ej,kallade]=candidates[0];
+    const centers=[kommer.x+kommer.w/2,(kan.x+ej.x+ej.w)/2,kallade.x+kallade.w/2];
+    if(centers.some((x,i)=>Math.abs(x-width*(2*i+1)/6)>width/12))return false;
+    const bottom=Math.max(...candidates[0].map(word=>word.y+word.h));
+    const labelHeight=Math.max(...candidates[0].map(word=>word.h));
+    const start=bottom+Math.ceil(labelHeight/2);
+    const end=Math.min(height,bottom+3*labelHeight);
+    if(!Number.isInteger(start)||start<0||end<=start)return false;
+    const pixels=readPixels(start,end-start);
+    const third=Math.floor(width/3);
+    let activeTab=-1;
+    for(let row=0;row<end-start;row++){
+      const green=[0,0,0];
+      for(let x=0;x<3*third;x++){
+        const i=4*(row*width+x);
+        if(pixels[i+1]-pixels[i]>=26&&pixels[i+1]-pixels[i+2]>=16)green[Math.floor(x/third)]++;
+      }
+      const tabs=green.flatMap((count,index)=>count>=third*0.8?[index]:[]);
+      if(tabs.length===0)continue;
+      if(tabs.length!==1||green.some((count,index)=>index!==tabs[0]&&count>third*0.1))return false;
+      if(activeTab!==-1&&activeTab!==tabs[0])return false;
+      activeTab=tabs[0];
+    }
+    return activeTab===0;
   }
-  async function recognizeImages(images,parse,setStatus){
+  async function verifyAttendanceImage(file,tsv){
+    const bitmap=await createImageBitmap(file);
+    const canvas=document.createElement('canvas');
+    try{
+      canvas.width=bitmap.width;canvas.height=bitmap.height;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      if(!ctx)return false;
+      ctx.drawImage(bitmap,0,0);
+      return verifyAttendanceTab(tsv,canvas.width,canvas.height,(top,height)=>ctx.getImageData(0,top,canvas.width,height).data);
+    }finally{bitmap.close();canvas.width=0;canvas.height=0;}
+  }
+  async function readImageText(){
+    return recognizeImages($('trainingImportImages').files,importCandidates,message=>{$('trainingImportStatus').textContent=message;},{verifyTab:true});
+  }
+  async function recognizeImages(images,parse,setStatus,{verifyTab=false}={}){
     const files=[...images].filter(f=>f.type.startsWith('image/')||(!f.type&&/\.(png|jpe?g|webp|heic|heif)$/i.test(f.name)));
     if(!files.length)return '';
+    if(verifyTab&&files.length!==1)throw Error('Välj en skärmbild som visar hela Kommer-listan.');
     const texts=[];
     if(window.Tesseract?.createWorker){
       // OCR runs locally in a Web Worker; do not send children's images to an OCR API.
@@ -385,7 +435,10 @@
         await worker.setParameters({tessedit_pageseg_mode:'3'});
         for(let i=0;i<files.length;i++){
           setStatus('Läser bild '+(i+1)+' av '+files.length+'…');
-          const result=await worker.recognize(files[i]);
+          const result=await worker.recognize(files[i],{}, {tsv:verifyTab});
+          if(verifyTab&&!await verifyAttendanceImage(files[i],result.data?.tsv)){
+            throw Error('Fliken Kommer kunde inte verifieras. Välj Kommer i Svenskalag och ta en ny mobilbild där alla flikar syns.');
+          }
           texts.push(result.data?.text||'');
           // Retry with different in-memory image transformations until the
           // independently verified SvenskaLag player total is matched.
@@ -442,7 +495,7 @@
       }finally{await worker.terminate();}
       return texts.join('\n__OCR_PASS__\n');
     }
-    if(typeof window.TextDetector==='function'){
+    if(!verifyTab&&typeof window.TextDetector==='function'){
       const detector=new window.TextDetector();
       for(const file of files){
         const bitmap=await createImageBitmap(file);
@@ -482,13 +535,14 @@
       const date=$('trainingDate').value;
       if(!players.length&&!coaches.length&&!equipment.length){clearImportImages();$('trainingImportStatus').textContent='Truppen måste hämtas först.';return;}
       if(!date||date!==loadedDate){$('trainingImportStatus').textContent='Vänta tills den valda träningen har lästs in.';return;}
-      const pasted=$('trainingImportText').value;
+      const fromImage=$('trainingImportImages').files.length>0;
+      const pasted=fromImage?'':$('trainingImportText').value;
       let detected='';
       let imageError='';
       try{
         detected=await readImageText();
       }catch(error){
-        imageError='Bilden kunde inte läsas. ';
+        imageError=(error.message||'Bilden kunde inte läsas.')+' ';
       }finally{
         if(sequence===readSequence)clearImportImages();
       }
@@ -520,6 +574,11 @@
         matchedPlayers!==sourcePlayers||matchedStaff!==sourceStaff
           ?' SvenskaLag anger '+sourcePlayers+' spelare och '+sourceStaff+' ledare/funktionärer.':'';
       const leaderNote=ignoredLeaders?' '+ignoredLeaders+' lagledare säkert identifierade, tas inte med i träningsplaneringen.':'';
+      if(fromImage&&(!attendanceHeader||matchedPlayers!==sourcePlayers||matchedStaff!==sourceStaff)){
+        importMatches=[];
+        $('trainingImportStatus').textContent=imageError||matchedSummary+countWarning+' Importen stoppades. Välj en bild där hela Kommer-listan syns.';
+        return;
+      }
       updateImportButton(importMatches);
       $('trainingImportStatus').textContent=imageError+matchedSummary+countWarning+leaderNote+
         (importMatches.length?'':' Inga namn matchade. Kontrollera bilden eller ange ett namn per rad.');

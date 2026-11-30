@@ -125,3 +125,27 @@ test('manually pasted names work without making headerless image scans eligible'
  assert.equal(context.parse(names,roster).length,0);
  assert.equal(context.parse('Alex L\nKim Lund Kallad',roster,{manual:true}).length,0);
 });
+
+test('mobile image requires the green underline under Kommer, irrespective of matching counts',()=>{
+ const start=js.indexOf('  function verifyAttendanceTab(');
+ const end=js.indexOf('  async function verifyAttendanceImage(',start);
+ const context={};
+ vm.createContext(context);
+ vm.runInContext(js.slice(begin,js.indexOf('  function equipmentCoach(',begin))+js.slice(start,end)+';this.verify=verifyAttendanceTab;',context);
+ const width=300,height=160;
+ const tsv=['Kommer','Kan','ej','Kallade'].map((name,i)=>[5,1,1,1,1,i+1,[30,130,153,225][i],70,20,10,95,name].join('\t')).join('\n');
+ const simulate=tabs=>context.verify(tsv,width,height,(top,length)=>{
+  const rgba=new Uint8ClampedArray(width*length*4);
+  for(const [tab,y] of tabs){
+   for(let x=tab*100;x<(tab+1)*100;x++)rgba[4*((y-top)*width+x)+1]=170;
+  }
+  return rgba;
+ });
+ assert.equal(simulate([[0,94]]),true);
+ assert.equal(simulate([[1,94]]),false);
+ assert.equal(simulate([[2,94]]),false);
+ assert.equal(simulate([[0,94],[1,94]]),false);
+ assert.equal(simulate([[0,94],[1,95]]),false);
+ assert.equal(simulate([]),false);
+ assert.equal(context.verify('',width,height,()=>assert.fail('unable to locate tabs')),false);
+});
