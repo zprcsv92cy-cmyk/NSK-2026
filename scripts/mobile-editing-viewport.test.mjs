@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../navigation.js',import.meta.url),'utf8');
-const section=source.slice(source.indexOf('  function editingViewport('),source.indexOf('  async function render()'));
+const section=source.slice(source.indexOf('  const keyboardEditor='),source.indexOf('  async function render()'));
 function fixture(activeElement){
  const events={},visualEvents={},styles=new Map();let scrolls=0,writes=0;
  const document={activeElement,documentElement:{classList:{toggle(){}},style:{getPropertyValue:key=>styles.get(key),setProperty:(key,value)=>{writes++;styles.set(key,value);}}},addEventListener:(name,callback)=>events[name]=callback};

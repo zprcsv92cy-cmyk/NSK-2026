@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../navigation.js',import.meta.url),'utf8');
-const section=source.slice(source.indexOf('  function editingViewport('),source.indexOf('  function mountCodes('));
+const section=source.slice(source.indexOf('  const keyboardEditor='),source.indexOf('  function mountCodes('));
 function fixture({editing=true,nested=true,zoom=1,height=390,offset=60,embedded=false}={}){
  const events={},visualEvents={},styles=new Map(),classes=new Set();
  const scroll={scrollTop:0,getBoundingClientRect:()=>({top:0,bottom:300})};
@@ -56,4 +56,24 @@ test('email field below view is revealed when keyboard gap detection is false',(
  const f=fixture({height:800,offset:0});
  assert(!f.classes.has('nsk-keyboard-open'));
  assert.equal(f.scroll.scrollTop,160);
+});
+
+test('training import restores the menu when the keyboard closes with focus retained',()=>{
+ const f=fixture();
+ f.inner.body={classList:{contains:name=>name==='training-page'}};
+ f.resize();
+ assert(f.classes.has('nsk-keyboard-open'));
+ f.window.visualViewport.height=800;
+ f.resize();
+ assert(!f.classes.has('nsk-keyboard-open'));
+ assert(!f.classes.has('nsk-mobile-editing'));
+});
+
+test('training attendance controls leave the menu visible on mobile',()=>{
+ const f=fixture({height:800});
+ for(const control of ['checkbox','file','date','select']){
+  f.inner.activeElement={matches:selector=>control==='select'?selector.includes(',select'):!selector.includes('[type='+control+']')};
+  f.resize();
+  assert(!f.classes.has('nsk-mobile-editing'),control);
+ }
 });
