@@ -3,20 +3,21 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../navigation.js',import.meta.url),'utf8');
 const section=source.slice(source.indexOf('  const keyboardEditor='),source.indexOf('  function mountCodes('));
-function fixture({editing=true,nested=true,zoom=1,height=390,offset=60,embedded=false,nativeForm=false,landscapePhone=false,desktop=false}={}){
+function fixture({editing=true,nested=true,zoom=1,height=390,offset=60,embedded=false,nativeForm=false,landscapePhone=false,desktop=false,chat=false}={}){
  const events={},visualEvents={},styles=new Map(),classes=new Set();
  const scroll={scrollTop:0,getBoundingClientRect:()=>({top:0,bottom:300})};
  const input={tagName:'INPUT',matches:()=>true,closest:()=>scroll,getBoundingClientRect:()=>({top:400,bottom:444})};
  const body={tagName:'BODY',matches:()=>false};
- const inner={activeElement:editing?input:body};
+ const compact=new Set();
+ const inner={activeElement:editing?input:body,documentElement:{classList:{toggle:(key,on)=>on?compact.add(key):compact.delete(key),remove:key=>compact.delete(key)}}};
  const document={body:{classList:{contains:cls=>cls==='nsk-shell'&&(landscapePhone||desktop)}},activeElement:nested?{tagName:'IFRAME',matches:()=>false,contentDocument:inner}:inner.activeElement,
   documentElement:{dataset:{nskNativeForm:String(nativeForm)},classList:{toggle:(name,on)=>on?classes.add(name):classes.delete(name)},style:{getPropertyValue:key=>styles.get(key),setProperty:(key,value)=>styles.set(key,value)}},
-  addEventListener:(name,fn)=>events[name]=fn};
+  querySelector:()=>chat?{contentDocument:inner}:null,addEventListener:(name,fn)=>events[name]=fn};
  const window={innerWidth:landscapePhone||desktop?844:390,innerHeight:landscapePhone||desktop?390:800,matchMedia:query=>({matches:landscapePhone&&query.includes('pointer:coarse')}),scrollY:0,visualViewport:{scale:zoom,height,offsetTop:offset,addEventListener:(name,fn)=>visualEvents[name]=fn},addEventListener:()=>{},scrollTo:()=>{window.scrollY=0;}};
  window.parent=window;if(embedded)window.NSKShellHost={};
  let queued;
  Function('document','window','requestAnimationFrame','setTimeout',section+'bindMobileViewport();')(document,window,fn=>{queued=fn;return 1;},()=>{});
- return {window,inner,body,document,styles,classes,scroll,resize(){visualEvents.resize();queued();}};
+ return {window,inner,input,body,document,styles,classes,compact,scroll,resize(){visualEvents.resize();queued();}};
 }
 test('keyboard inside iframe uses visible height and pan and reveals field',()=>{
  const f=fixture();assert.equal(f.styles.get('--nsk-app-height'),'390px');assert.equal(f.styles.get('--nsk-app-top'),'60px');assert(f.classes.has('nsk-keyboard-open'));assert.equal(f.scroll.scrollTop,160);
@@ -91,4 +92,24 @@ test('short touch landscape follows the visible keyboard without treating a desk
  assert(!mobile.classes.has('nsk-keyboard-open'));assert.equal(mobile.styles.get('--nsk-app-height'),'390px');
  const desktop=fixture({desktop:true,height:205,offset:24});
  assert(!desktop.classes.has('nsk-keyboard-open'));assert.equal(desktop.styles.get('--nsk-app-height'),'390px');
+});
+
+
+test('chat reflows within the visible viewport; both menus come back when the keyboard closes',()=>{
+ const f=fixture({chat:true});
+ assert(f.classes.has('nsk-chat-keyboard'));assert(f.compact.has('nsk-chat-keyboard'));
+ f.window.visualViewport.height=800;f.window.visualViewport.offsetTop=0;f.resize();
+ assert(!f.classes.has('nsk-chat-keyboard'));assert(!f.compact.has('nsk-chat-keyboard'));
+ const css=readFileSync(new URL('../arena-theme.css',import.meta.url),'utf8');
+ assert.match(css,/html\.nsk-chat-keyboard body\.nsk-shell>\.arena-bottom/);
+ assert.match(css,/html\.nsk-chat-keyboard body\.team-chat-page>\.arena-bottom\{display:none!important\}/);
+ assert(!fixture().classes.has('nsk-chat-keyboard'));
+});
+
+test('chat also handles a keyboard that resizes both viewports',()=>{
+ const f=fixture({chat:true,editing:false,height:800,offset:0});
+ f.inner.activeElement=f.input;f.window.innerHeight=440;f.window.visualViewport.height=440;f.resize();
+ assert(f.classes.has('nsk-chat-keyboard'));assert(f.compact.has('nsk-chat-keyboard'));
+ f.window.innerHeight=800;f.window.visualViewport.height=800;f.resize();
+ assert(!f.classes.has('nsk-chat-keyboard'));assert(!f.compact.has('nsk-chat-keyboard'));
 });

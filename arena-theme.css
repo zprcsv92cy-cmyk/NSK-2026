@@ -430,3 +430,13 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
  html[data-nsk-theme="arena"] body.nsk-shell .arena-brand:has(.arena-quick-actions),
  html[data-nsk-theme="arena"] body .arena-brand:has(.arena-quick-actions){min-height:100px}
 }
+
+/* Use the keyboard viewport for the conversation, not for the app menus. */
+@media screen{
+ html.nsk-chat-keyboard body.nsk-shell .arena-brand,
+ html.nsk-chat-keyboard body.nsk-shell .mainmenu,
+ html.nsk-chat-keyboard body.nsk-shell>.arena-bottom,
+ html.nsk-chat-keyboard body.team-chat-page .arena-brand,
+ html.nsk-chat-keyboard body.team-chat-page .mainmenu,
+ html.nsk-chat-keyboard body.team-chat-page>.arena-bottom{display:none!important}
+}

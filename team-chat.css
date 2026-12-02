@@ -33,3 +33,19 @@
  .chat-notification-settings input{flex:none;width:20px;min-height:20px;margin:2px 0 0}
  .chat-notification-settings .chat-attachments{padding-top:6px}
 }
+
+@media screen{
+ /* Avoid Safari's focus zoom and keep the composer within reach on narrow screens. */
+ #chatText{font-size:max(16px,1em)}
+ html[data-nsk-theme="arena"].nsk-chat-keyboard body.nsk-arena.team-chat-page>.arena-scroll{display:flex!important;flex-direction:column;min-height:0;padding:4px 8px!important;overflow:auto;box-sizing:border-box;height:100%}
+ .nsk-chat-keyboard .team-chat-page .wrap{display:flex;flex-direction:column;flex:1;min-height:0;width:100%;margin:0 auto}
+ .nsk-chat-keyboard .team-chat-page .home-hero,
+ .nsk-chat-keyboard .team-chat-page .chat-notification-settings{display:none}
+ .nsk-chat-keyboard .team-chat-card{display:flex;flex-direction:column;flex:1;min-height:0;width:100%;margin:0 auto;padding:6px;box-sizing:border-box}
+ .nsk-chat-keyboard #chatFeed{flex:1 1 0;min-height:44px;max-height:none}
+ .nsk-chat-keyboard #chatForm{flex:none;margin-top:3px}
+ .nsk-chat-keyboard #chatForm>label{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .nsk-chat-keyboard #chatText{min-height:44px;max-height:80px;resize:none}
+ .nsk-chat-keyboard #chatStatus{margin-top:3px}
+ #chatStatus:empty{display:none}
+}

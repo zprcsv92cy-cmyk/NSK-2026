@@ -84,8 +84,9 @@
     try{(window.NSKShellHost?window.parent:window).dispatchEvent(new Event('nsk:chat-seen'));}catch{}
   }
   function enable(){
-    text.disabled=!loaded||denied||sending;send.disabled=text.disabled||preparing||(!text.value.trim()&&!attachment);older.disabled=inFlight||!loaded||denied;
-    for(const id of attachmentButtons)byId(id).disabled=text.disabled||preparing;
+    text.disabled=!loaded||denied;send.disabled=text.disabled||sending||preparing||(!text.value.trim()&&!attachment);older.disabled=inFlight||!loaded||denied;
+    send.setAttribute('aria-busy',String(sending));
+    for(const id of attachmentButtons)byId(id).disabled=text.disabled||sending||preparing;
     byId('chatRemoveAttachment').disabled=sending;
   }
   function messageNode(record){
@@ -103,8 +104,12 @@
     }
     rendered.set(record.id,li);return li;
   }
+  const nearlyAtEnd=()=>feed.scrollHeight-feed.scrollTop-feed.clientHeight<35;
+  let followLatest=true;
+  feed.addEventListener('scroll',()=>{followLatest=nearlyAtEnd();},{passive:true});
+  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(visible()&&followLatest)feed.scrollTop=feed.scrollHeight;}).observe(feed);
   function paint(stick=false,preserve=false){
-    const pinned=feed.scrollHeight-feed.scrollTop-feed.clientHeight<35,oldHeight=feed.scrollHeight,oldTop=feed.scrollTop;
+    const pinned=nearlyAtEnd(),oldHeight=feed.scrollHeight,oldTop=feed.scrollTop;
     const rows=[...records.values()].sort((a,b)=>a.id-b.id),nodes=rows.map(messageNode);
     const existing=[...messages.children];
     if(existing.length!==nodes.length||nodes.some((n,i)=>n!==existing[i])){
@@ -113,7 +118,7 @@
       for(const node of existing)if(!wanted.has(node))node.remove();
       for(let i=0;i<nodes.length;i++)if(messages.children[i]!==nodes[i])messages.insertBefore(nodes[i],messages.children[i]||null);
       if(preserve)feed.scrollTop=oldTop+feed.scrollHeight-oldHeight;
-      else if(stick||pinned)feed.scrollTop=feed.scrollHeight;
+      else if(stick||pinned){followLatest=true;feed.scrollTop=feed.scrollHeight;}
     }
     empty.hidden=rows.length>0;
     if(!rows.length)empty.textContent='Inga meddelanden ännu.';
@@ -226,8 +231,13 @@
       else if(!sending&&!unconfirmed)status.textContent='Kunde inte uppdatera chatten. Kontrollerar igen när den är öppen.';
     }finally{inFlight=false;enable();}
   }
+  // Keep the keyboard in place when tapping Send; never refocus after a network delay.
+  send.addEventListener('pointerdown',e=>{if(document.activeElement===text)e.preventDefault();});
+  if(window.NSKShellHost)for(const event of ['focus','blur'])text.addEventListener(event,()=>{
+    try{window.parent.dispatchEvent(new Event('nsk:chat-viewport'));}catch{}
+  });
   form.addEventListener('submit',async e=>{
-    e.preventDefault();const body=text.value.trim();
+    e.preventDefault();const draft=text.value,body=draft.trim();
     if(sending||preparing||denied||!loaded||(!body&&!attachment)||!current())return;
     if(!attempt||attempt.text!==body||attempt.attachment!==attachment)attempt={text:body,attachment,client_id:crypto.randomUUID()};
     sending=true;writeVersion++;enable();status.textContent='Skickar…';
@@ -235,11 +245,11 @@
       const value=await request('',attempt);
       if(!value.message?.id)throw Error('Oklart svar från servern.');
       writeVersion++;records.set(value.message.id,value.message);paint(true);markSeen();
-      text.value='';attempt=null;unconfirmed=false;resetAttachment();status.textContent='Skickat.';window.NSKShellHost?.clean?.(window);
+      if(text.value===draft)text.value='';attempt=null;unconfirmed=false;resetAttachment();status.textContent='Skickat.';window.NSKShellHost?.clean?.(window);
     }catch(error){
       if([401,403].includes(error.status)){block();status.textContent=error.message;}
       else{unconfirmed=true;status.textContent=error.status===429?error.message:'Kunde inte bekräfta att det skickades. Du kan försöka igen.';}
-    }finally{sending=false;enable();if(!denied)text.focus({preventScroll:true});}
+    }finally{sending=false;enable();}
   });
   for(const [button,kind] of [['chatPhoto','image'],['chatCamera','image'],['chatFile','file']]){
     const picker=byId(button+'Input');byId(button).addEventListener('click',()=>picker.click());
