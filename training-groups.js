@@ -130,7 +130,7 @@
         if(mode==='latest'&&!confirm('Läsa senaste träningen och lämna dina osparade ändringar?'))return;
         if(mode==='mine'&&!confirm('Spara de uppgifter du själv ändrat även där en annan ledare ändrat samma uppgifter? Övriga ändringar behålls.'))return;
         if(mode==='retry'){root.hidden=true;saveBlocked=false;persist();return;}
-        const date=loadedDate,controls=[...$('trainingAttendance').querySelectorAll('input,select,textarea,button')],disabled=controls.map(c=>c.disabled);controls.forEach(c=>c.disabled=true);
+        const date=loadedDate,controls=[...($('trainingPageContent')||$('trainingAttendance')).querySelectorAll('input,select,textarea,button')],disabled=controls.map(c=>c.disabled);controls.forEach(c=>c.disabled=true);
         try{
           const latest=await SharedTraining.get(date);
           if(!latest.session&&revision>0)throw Error('Träningen har tagits bort. Dina osparade val finns kvar.');
@@ -234,6 +234,11 @@
     const unnamed=goalieCount-names.length;
     if(unnamed)names.push(unnamed+(unnamed===1?' ej namngiven':' ej namngivna'));
     $('trainingGoalieSummary').textContent=names.join(', ')||'Inga målvakter valda';
+    const summary=$('trainingGoalieCountSummary');
+    if(summary){
+      summary.hidden=false;
+      summary.textContent=(goalieCount-unnamed)+' av '+goalieCount+' målvaktsplatser namngivna';
+    }
   }
   function reconcileGoalieAttendance(){
     const removed=goalies.filter(id=>id&&!selected.has(id)).length;

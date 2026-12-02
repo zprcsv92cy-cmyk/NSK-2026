@@ -605,6 +605,7 @@ window.NSK2App = (() => {
             </summary>
             <div class="nsk-pool-content" data-selected-lag="1">
               ${teamChoices}
+                ${isArchived(p)||p.deleting?'':`<div class="nsk-pool-actions nsk-calendar-primary"><button class="start-pool-btn nsk-action nsk-action--primary nsk-action--wide" type="button" data-start-pool-id="${poolId}">Påbörja poolspel</button></div>`}
               ${(() => {
                 let matches=matchSummaries.get(String(p.id));const heading=`<div class="nsk-pool-match-heading"><strong>Matcher</strong>${isArchived(p)||p.deleting?'':`<button type="button" class="row-btn nsk-schedule-edit-button" data-edit-match-schedule="${poolId}" aria-label="Redigera matchschema">Redigera</button>`}</div>`;
                 if(!matches)return '<div class="nsk-pool-match-summary">'+heading+'<p class="small">Matchuppgifter kunde inte hämtas.</p></div>';
@@ -626,7 +627,6 @@ window.NSK2App = (() => {
                 </button>
               </div>
               <div class="nsk-pool-actions">
-                ${isArchived(p)||p.deleting?'':`<button class="start-pool-btn nsk-action nsk-action--primary nsk-action--wide" type="button" data-start-pool-id="${poolId}">Påbörja poolspel</button>`}
                 <div class="nsk-pool-secondary-actions">
                   ${isArchived(p)||p.deleting?'':`<button class="row-btn nsk-action nsk-action--edit" type="button" data-edit-pool="${poolId}">Redigera</button>`}<button class="row-btn nsk-action" type="button" data-delete-pool="${poolId}">${p.deleting?'Fortsätt radering':p.removed?'Ta bort permanent':'Ta bort'}</button>
                   ${p.removed?`<button class="row-btn nsk-action" type="button" data-restore-pool="${poolId}">Återställ</button>`:`<button class="row-btn nsk-action ${isArchived(p) ? "nsk-action--neutral" : "nsk-action--finish"}" type="button" data-pool-status-id="${poolId}" data-pool-status-next="${isArchived(p) ? "Aktiv" : "Avslutad"}">${isArchived(p) ? "Återöppna" : "Avsluta"}</button>`}
