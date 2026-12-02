@@ -33,7 +33,8 @@
  function activate(e,requestId,options){
   if(requestId!==sequence||signedOut)return;
   if(active&&active!==e){remember(active.frame.contentWindow);active.frame.contentWindow.NSKShellActive=false;active.frame.contentWindow.dispatchEvent(new Event('nsk:page-hide'));active.frame.dataset.active='false';active.frame.inert=true;active.frame.setAttribute('aria-hidden','true');}
-  const returning=e.everActive;active=e;pending=null;e.everActive=true;e.used=Date.now();e.frame.contentWindow.NSKShellActive=true;e.frame.dataset.active='true';e.frame.inert=false;e.frame.setAttribute('aria-hidden','false');
+  // Re-committing an already active frame does not resume a retained page.
+  const returning=e.everActive&&active!==e;active=e;pending=null;e.everActive=true;e.used=Date.now();e.frame.contentWindow.NSKShellActive=true;e.frame.dataset.active='true';e.frame.inert=false;e.frame.setAttribute('aria-hidden','false');
   const address=historyUrl(e.route);
   if(options.history!==false&&(options.replace||location.href!==address.href)){const method=options.replace?'replaceState':'pushState';history[method]({nskShell:true,entryId:e.id,context:e.context},'',address.pathname+address.search+address.hash);}
   lastRoutes[e.route.slug]=e.route.url.pathname+e.route.url.search+e.route.url.hash;persist();

@@ -1,0 +1,117 @@
+// Whole save on the real Laguppställning page/client, against synthetic HTTP data only.
+// NSK_JSDOM_MODULE=/path/to/jsdom/lib/api.js node scripts/lineup-save-latency-check.mjs [/path/to/baseline-app.js]
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
+import {lineupSnapshot} from '../concurrency-merge.mjs';
+
+const {JSDOM}=await import(process.env.NSK_JSDOM_MODULE||'jsdom');
+const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+const html=read('laguppstallning/index.html');
+const picker=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).find(s=>s.includes('// Tryckbara knappar'));
+const latency=Number(process.env.NSK_TEST_LATENCY_MS||125);
+const samples=Number(process.env.NSK_TEST_SAMPLES||5);
+const token='synthetic-in-memory-session';
+const links=(...ids)=>ids.map(id=>({id}));
+const pool={id:10,Lag:links(11),Namn:'Test',Plats:'NSK Arena',Aktiv:true,'Antal lag':1,'Antal matcher':3,'Spelare på plan':2,Perioder:1,Periodtid:2,Bytestid:60};
+const trainingTeam={id:11,Namn:'NSK Team 18','Säsong':'2026'};
+
+async function run(app,match){
+ const dom=new JSDOM(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''),{url:'https://synthetic.example/laguppstallning/',runScripts:'outside-only',pretendToBeVisual:true});
+ const w=dom.window,$=id=>w.document.getElementById(id);
+ const configs=new Map([1,2,3].map(n=>[n,{id:100+n,Poolspel:links(10),Lagnummer:1,Matchnummer:n,Starttid:'10:0'+n,Motståndare:'Opponent '+n,Plan:'Plan 1',...(n<3?{'Antal spelare':2,Målvakt:links(1),'Spelare på plan':links(1,2,3)}:{})}]));
+ const entries=new Map([1,2,3].map(n=>[n,n<3?[2,3].map((person,i)=>({id:1000+100*n+i,Poolspel:links(10),Matchkonfiguration:links(100+n),Persontyp:'Spelare','Person-ID':person,Sorteringsordning:i+1})):[]]));
+ const shifts=new Map();
+ const requests=[], writes=[];
+ let measured=false;
+ const listRows=results=>Response.json({ok:true,results});
+ const clone=value=>JSON.parse(JSON.stringify(value));
+ try{
+  await new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+  w.sessionStorage.setItem('nsk2_pool_id','10');w.sessionStorage.setItem('nsk2_lag_nr','1');w.sessionStorage.setItem('nsk2_match_no',String(match));
+  w.Auth={init:async()=>({}),isLoggedIn:()=>true,getToken:()=>token,getSession:()=>({token}),activeTeam:()=>trainingTeam.Namn};
+  w.APP_CONFIG={API_URL:'https://synthetic.example',POOL_FLOW_ENABLED:true,REQUIRE_SCOPED_ROSTER_READS:true,REQUIRE_SCOPED_COLLECTION_READS:true,REQUIRE_SCOPED_TEAM_READS:true,REQUIRE_PERSONAL_POOL_WRITES:true,POOL_REMOVAL_STATE_ENABLED:true};
+  w.setInterval=()=>0;
+  w.fetch=async (input,options={})=>{
+   const url=new URL(input),path=url.pathname,params=url.searchParams;
+   assert.equal(url.origin,'https://synthetic.example','No production or internet requests');
+   const method=options.method||'GET';
+   if(measured)requests.push(method+' '+path);
+   await delay(measured?latency:0);
+   if(method==='GET'){
+    if(path==='/api/lag')return listRows([trainingTeam]);
+    if(path==='/api/poolspel')return listRows([pool]);
+    if(path==='/api/spelare')return listRows([1,2,3,4,5].map(id=>({id,Namn:'Player '+id,Lag:links(11)})));
+    if(path==='/api/tranare')return listRows([{id:20,Namn:'Coach',Lag:links(11)}]);
+    if(path==='/api/spelaretranare')return listRows([]);
+    if(path==='/api/match-view-snapshot')return Response.json({ok:true,teamId:11,pool,configs:[...configs.values()],shifts:shifts.get(Number(params.get('match_no')))||[]});
+    if(path==='/api/matchkonfiguration')return listRows([...configs.values()]);
+    if(path==='/api/bytesschema')return listRows(shifts.get(Number(params.get('match_no')))||[]);
+    if(path==='/api/laguppstallningar')return listRows(entries.get(Number(params.get('match_config_id'))-100)||[]);
+    if(path==='/api/coach-selection')return Response.json({ok:true,saved:true,coach_ids:[20]});
+    if(path==='/api/poolspel/10/material')return Response.json({ok:true});
+    if(path==='/api/training'&&params.get('action')==='pool-removal-state')return Response.json({ok:true,states:[]});
+   }else if(method==='POST'){
+    assert.equal(options.headers.Authorization,'Bearer '+token);
+    const body=JSON.parse(options.body),n=Number(body.config?.match_no||body.match_no);
+    if(path==='/api/poolspel/10/lineup'){
+     const config=configs.get(n);
+     assert.deepEqual(body.base,lineupSnapshot(config,entries.get(n)),'Save must use the current compare-and-swap base');
+     const c=body.config;
+     Object.assign(config,{Starttid:c.start_time,Motståndare:c.opponent,Plan:c.plan,'Antal spelare':c.player_count,Målvakt:links(c.goalie_player_id),'Spelare på plan':links(...c.players_on_field)});
+     entries.set(n,body.players.map((person,i)=>({id:1000+100*n+i,Poolspel:links(10),Matchkonfiguration:links(100+n),Persontyp:'Spelare','Person-ID':person,Sorteringsordning:i+1})));
+     writes.push(['lineup',n]);
+     return Response.json({ok:true,row:{id:config.id},base:lineupSnapshot(config,entries.get(n))});
+    }
+    if(path==='/api/coach-selection'){writes.push(['coaches',n]); return Response.json({ok:true});}
+    if(path==='/api/bytesschema/save'){
+     shifts.set(n,body.shifts.map((s,i)=>({id:2000+100*n+i,Poolspel:links(10),Lagnummer:1,Matchnummer:n,Bytenummer:i+1,Periodnummer:s.period_no,'Tid kvar':s.time_left,'Spelare på plan':links(...s.players),Genomfört:false})));
+     writes.push(['shifts',n]);
+     return Response.json({ok:true,count:body.shifts.length});
+    }
+   }
+   throw new Error('Unexpected synthetic request: '+method+' '+url.pathname+url.search);
+  };
+  w.eval(read('db.js'));
+  w.DB.lineupBase=async (...args)=>lineupSnapshot(...args);
+  w.eval(picker);
+  w.eval(app);
+  await w.NSK2App.init();
+  assert.equal($('appError').textContent,'');
+  $('lineupEditButton').click();
+  assert.equal($('lineupPlayer1').value,'2');
+  const untouched=clone(entries.get(2));
+  $('lineupPlayer1').value='4';
+  $('lineupPlayer1').dispatchEvent(new w.Event('change',{bubbles:true}));
+  measured=true;
+  const start=performance.now();
+  $('lineupSaveButton').click();
+  assert.equal(w.__nskLineupSaving,true,'measured from the real button click');
+  for(let count=0;w.__nskLineupSaving;count++){
+   if(count>2000)throw new Error('Timed out waiting for actual save');
+   await delay(4);
+  }
+  const elapsed=Math.round(performance.now()-start);
+  measured=false;
+  assert.equal($('appError').textContent,'');
+  assert.match($('lineupMsg').textContent,new RegExp('Laguppställning sparad för Match '+match));
+  assert.equal(entries.get(match)[0]['Person-ID'],4);
+  assert.equal(shifts.get(match).length,2);
+  if(match===1){
+   assert.deepEqual(writes,[['lineup',1],['shifts',1],['lineup',3],['coaches',3],['shifts',3]]);
+   assert.deepEqual(entries.get(2),untouched,'independent Match 2 remains unchanged');
+   assert.equal(entries.get(3)[0]['Person-ID'],4,'untouched Match 3 inherits Match 1');
+   assert.equal(configs.get(3).Motståndare,'Opponent 3','its match metadata is preserved');
+  }else assert.deepEqual(writes,[['lineup',2],['shifts',2]]);
+  return {ms:elapsed,gets:requests.filter(r=>r.startsWith('GET ')).length,posts:writes.length,requests};
+ }finally{w.close();}
+}
+
+for(const [version,app] of [...(process.argv[2]?[['before',readFileSync(process.argv[2],'utf8')]]:[]),['current',read('app.js')]]){
+ for(const match of [1,2]){
+  const observations=[];
+  for(let i=0;i<samples;i++)observations.push(await run(app,match));
+  const result={version,match,perRequestDelayMs:latency,elapsedMs:observations.map(r=>r.ms),medianMs:observations.map(r=>r.ms).sort((a,b)=>a-b)[Math.floor(samples/2)],gets:observations.map(r=>r.gets),posts:observations.map(r=>r.posts),firstTrace:observations[0].requests};
+  console.log(JSON.stringify(result));
+ }
+}

@@ -380,6 +380,24 @@
       parsed.getMonth()+1===Number(date.slice(5,7))&&
       parsed.getDate()===Number(date.slice(8,10));
   }
+  function setupPoolScheduleEditor(){
+    let dialog,opening=false,loadRetries=0;
+    document.addEventListener('click',async event=>{
+      const trigger=event.target.closest?.('[data-edit-match-schedule],[data-edit-calendar-schedule]');if(!trigger)return;
+      if(opening||dialog?.open)return;opening=true;event.preventDefault();event.stopPropagation();trigger.disabled=true;
+      dialog?.remove();dialog=document.createElement('dialog');dialog.className='nsk-schedule-editor';
+      dialog.innerHTML='<h2>Redigera matcher</h2><p role="status">Hämtar matchuppgifter…</p><button type="button" data-loading-cancel>Avbryt</button>';
+      document.body.append(dialog);const activeDialog=dialog;dialog.querySelector('[data-loading-cancel]').onclick=()=>activeDialog.close();dialog.showModal();
+      try{
+        const source=new URL('pool-schedule-editor.js?v='+encodeURIComponent(window.NSK_VERSION||'1'),nskVersionRoot());
+        // A browser can remember a failed module URL for this document.
+        if(loadRetries)source.searchParams.set('retry',String(loadRetries));
+        const {fillPoolScheduleEditor}=await import(source.href).catch(error=>{loadRetries++;throw error;});
+        if(activeDialog.open)await fillPoolScheduleEditor(activeDialog,trigger);
+      }catch(error){if(activeDialog.open)activeDialog.querySelector('[role=status]').textContent=error.message||'Redigeringen kunde inte öppnas.';}
+      finally{trigger.disabled=false;opening=false;}
+    });
+  }
   function setupCalendarImport(){
     const open=document.getElementById('importTrainingsOpen');
     const panel=document.getElementById('trainingCalendarImport');
@@ -807,7 +825,7 @@
       window.NSKViewCache?.clear();await render();
     });
   }
-  document.addEventListener('DOMContentLoaded',()=>{setupCalendarImport();render();});
+  document.addEventListener('DOMContentLoaded',()=>{setupPoolScheduleEditor();setupCalendarImport();render();});
   document.addEventListener('nsk:page-show',()=>void render());
   window.addEventListener('pageshow',event=>{if(event.persisted)render();});
 })();
