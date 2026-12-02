@@ -207,7 +207,7 @@
       const chatFrame=document.querySelector?.('iframe.shell-view[data-active="true"][src*="/chatt/"]');
       const chatDoc=chatFrame?.contentDocument||(document.body?.classList.contains('team-chat-page')?document:null);
       const width=window.innerWidth,shown=viewport?.height??window.innerHeight;
-      if(mobile&&unzoomed&&!editing)idleHeightByWidth.set(width,shown);
+      if(mobile&&unzoomed&&!editing)idleHeightByWidth.set(width,Math.min(shown,window.innerHeight));
       // Some mobile browsers resize both viewports for the keyboard.
       const chatResize=!!chatDoc&&(idleHeightByWidth.get(width)??shown)-shown>120;
       const keyboard=mobile&&editing&&unzoomed&&window.parent===window&&
