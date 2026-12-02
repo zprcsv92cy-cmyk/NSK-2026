@@ -293,5 +293,12 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
  html[data-nsk-theme="arena"] .user-create>summary,
  html[data-nsk-theme="arena"] .archive-touch-summary{min-height:44px;line-height:1.4;padding-block:10px;box-sizing:border-box}
  html[data-nsk-theme="arena"] .archive-touch-link,
- html[data-nsk-theme="arena"] .cup-page .cup-source-link{display:inline-flex;align-items:center;min-height:44px}
+ html[data-nsk-theme="arena"] .cup-page .cup-source-link,
+ html[data-nsk-theme="arena"] body.login-page .account-links>a{display:inline-flex;align-items:center;min-height:44px}
+ html[data-nsk-theme="arena"] body.login-page .login-card #forgotOpen{min-height:44px}
+}
+
+@media screen and (max-width:760px) and (max-height:650px){
+ html[data-nsk-theme="arena"] body.login-page{overflow-x:hidden;overflow-y:auto}
+ html[data-nsk-theme="arena"] body.login-page .login-shell{max-height:none}
 }
