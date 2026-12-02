@@ -2064,13 +2064,16 @@ window.NSK2App = (() => {
         player_count: emptyDraft ? null : playerCount, goalie_player_id: emptyDraft ? null : Number(goalie),
         players_on_field: emptyDraft ? [] : [goalie, ...selectedPlayers].map(Number)
       };
-      if(DB.saveFullLineup){const saved=await DB.saveFullLineup(matchConfig,selectedPlayers.map(Number),coachIds.map(Number),expected);if(saved?.base)lineupBases.set(baseKey,saved.base);}
+      let recovered=false;
+      if(DB.saveFullLineup){const saved=await DB.saveFullLineup(matchConfig,selectedPlayers.map(Number),coachIds.map(Number),expected);if(saved?.base)lineupBases.set(baseKey,saved.base);recovered=!!saved?.recovered;}
       else{const matchRow=await DB.savePoolTeamMatchConfig(matchConfig);await DB.saveLineup(matchRow.id,selectedPlayers.map(Number),coachIds.map(Number));}
       // Match 1 needs pool settings both for shift regeneration and for
       // inheriting the lineup. Reuse the same read instead of fetching twice.
       const firstMatchPool = String(matchNo)==='1'&&!emptyDraft ? DB.getPool(poolId) : null;
       // Lägg pool- och konfigurationsläsningarna parallellt efter sparningen.
-      if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,played,firstMatchPool);else if(played.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
+      const latestShifts=recovered?await DB.listShiftSchema(poolId,lagNo,matchNo,{fresh:true,timeoutMs:10000}):played;
+      if(recovered&&latestShifts.some(r=>r.done))throw Error('Laguppställningen är sparad, men matchen har startat. Bytesschemat ändrades inte.');
+      if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,latestShifts,firstMatchPool);else if(latestShifts.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
       lineupSaveFailed=false;
       if(firstMatchPool){
         // Re-read the plan after the shift write to see any new match settings.
@@ -2118,7 +2121,11 @@ window.NSK2App = (() => {
       message("appError", "");
       message("lineupMsg", "Laguppställning sparad för Match " + matchNo + ".");
     } catch (err) {
-      lineupSaveFailed=true;const conflict=err?.status===409||/konflikt|ändrats av (en )?annan|läs om innan du sparar/i.test(err?.message||'');if(conflict){if(stillSelected()){const button=byId('lineupCompareButton');if(button)button.hidden=false;const output=byId('lineupConflictComparison');if(output){output.hidden=true;output.textContent='';}}message('lineupMsg','En annan ledare har ändrat matchen. Dina val finns kvar här, men är inte sparade.');message('appError','Sparningen stoppades för att undvika att skriva över en annan ledares ändringar. Kopiera dina val innan du laddar om matchen och jämför med den senaste versionen. '+(err?.message||''));}else{message('lineupMsg','Sparningen är inte klar. Dina val finns kvar. Tryck Spara laguppställning igen.');message('appError','Sparningen blev inte klar. Dina val finns kvar. Tryck Spara igen. '+(err?.message||String(err)));}
+      lineupSaveFailed=true;
+      if(err?.lineupUnconfirmed){
+        message('lineupMsg',err.message);message('appError','');return;
+      }
+      const conflict=err?.status===409||/konflikt|ändrats av (en )?annan|läs om innan du sparar/i.test(err?.message||'');if(conflict){if(stillSelected()){const button=byId('lineupCompareButton');if(button)button.hidden=false;const output=byId('lineupConflictComparison');if(output){output.hidden=true;output.textContent='';}}message('lineupMsg',err.lineupVerifiedConflict?'Dina val finns kvar. Den sparade versionen skiljer sig från dina val.':'En annan ledare har ändrat matchen. Dina val finns kvar här, men är inte sparade.');message('appError',(err.lineupVerifiedConflict?'Sparningen stoppades för att inte skriva över det som finns på servern. ':'Sparningen stoppades för att undvika att skriva över en annan ledares ändringar. ')+'Kopiera dina val innan du laddar om matchen och jämför med den senaste versionen. '+(err?.message||''));}else{message('lineupMsg','Sparningen är inte klar. Dina val finns kvar. Tryck Spara laguppställning igen.');message('appError','Sparningen blev inte klar. Dina val finns kvar. Tryck Spara igen. '+(err?.message||String(err)));}
     }
   }
 

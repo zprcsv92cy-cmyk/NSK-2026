@@ -109,7 +109,83 @@ window.DB = (() => {
   async function lineupBase(config,entries=[]){const {lineupSnapshot}=await import(new URL('concurrency-merge.mjs?v='+encodeURIComponent(window.NSK_VERSION||'1'),concurrencyRoot));return lineupSnapshot(config,entries);}
   async function readLineupBase(pool,lag,match){const config=await getPoolTeamMatchConfig(pool,lag,match);return lineupBase(config,config?.id?await getLineup(config.id):[]);}
   async function saveMatchInfo(payload){const base=payload.base||await readLineupBase(payload.pool_id,payload.lag_no,payload.match_no);return adminRequest('/api/poolspel/'+payload.pool_id+'/match-info','POST',{...payload,base});}
-  async function saveFullLineup(config,players,coaches,expected){const base=expected||await readLineupBase(config.pool_id,config.lag_no,config.match_no);const result=await adminRequest('/api/poolspel/'+config.pool_id+'/lineup','POST',{config,players,coaches,base});return {id:result.row.id,...config,base:result.base};}
+  const uncertainLineupSaves=new Map();
+  const lineupUnconfirmed=()=>Object.assign(
+    Error('Det går inte att bekräfta sparningen ännu. Dina val finns kvar. Tryck Spara för att kontrollera igen.'),
+    {lineupUnconfirmed:true}
+  );
+  async function verifyLineupSave(config,token){
+    const signal=typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(10000):undefined;
+    const assertSession=()=>{
+      if(window.Auth?.getToken?.()!==token)throw Error('Inloggningen ändrades.');
+    };
+    const read=(table,team,personal,scope)=>{assertSession();return loadRows(table,team,personal,scope,signal);};
+    const poolId=config.pool_id,lag=config.lag_no,match=config.match_no;
+    const team=await teamId(read);
+    assertSession();
+    const configs=(await read('matchkonfiguration',team,false,{pool_id:poolId})).filter(row=>
+      linked(row.Poolspel).includes(Number(poolId))&&Number(row.Lagnummer)===Number(lag)&&Number(row.Matchnummer)===Number(match));
+    if(configs.length>1)throw Error('Dubbla matchposter finns.');
+    const row=configs[0]||null;
+    const entries=row?(await read('laguppstallningar',team,false,{match_config_id:row.id})).filter(entry=>
+      linked(entry.Matchkonfiguration).includes(Number(row.id))&&linked(entry.Poolspel).includes(Number(poolId))):[];
+    // Only the pool-flow collection exposes in-progress/partial lineup saves.
+    // Do not infer completion from an ordinary match snapshot or cached rows.
+    const pool=(await read('poolspel',team)).find(pool=>Number(pool.id)===Number(poolId)&&linked(pool.Lag).includes(Number(team)));
+    assertSession();
+    if(!pool||!Array.isArray(pool.nsk_pending_matches)||pool.nsk_deleting||!normalizePool(pool,team).active)throw lineupUnconfirmed();
+    const pending=pool.nsk_pending_matches.some(row=>Number(row.lag_no)===Number(lag)&&Number(row.match_no)===Number(match));
+    const base=await lineupBase(row,entries);
+    assertSession();
+    return {row,base,count:entries.length,pending};
+  }
+  async function saveFullLineup(config,players,coaches,expected){
+    const token=window.Auth?.getToken?.();
+    const path='/api/poolspel/'+config.pool_id+'/lineup';
+    const key=[config.pool_id,config.lag_no,config.match_no].join(':');
+    let base=expected||await readLineupBase(config.pool_id,config.lag_no,config.match_no);
+    const previous=uncertainLineupSaves.get(key);
+    const entries=[...players.map((person_id,i)=>({person_type:'player',person_id,sort_order:i+1})),
+      ...coaches.map((person_id,i)=>({person_type:'coach',person_id,sort_order:players.length+i+1}))];
+    const desired=await lineupBase(config,entries);
+    const same=(first,second)=>JSON.stringify(first)===JSON.stringify(second);
+    const confirmed=(read,save)=>!read.pending&&!!read.row&&read.count===save.count&&same(read.base,save.desired);
+    const asSaved=(row,base,recovered=false)=>({id:row.id,...config,base,recovered});
+    const read=()=>verifyLineupSave(config,token).catch(()=>{throw lineupUnconfirmed();});
+    if(previous&&previous.token===token){
+      const current=await read();
+      if(confirmed(current,previous)){
+        base=current.base;
+        invalidateReads();
+        if(same(desired,previous.desired)){
+          uncertainLineupSaves.delete(key);
+          return asSaved(current.row,current.base,true);
+        }
+      } else if(!same(current.base,previous.base)||!same(base,previous.base)){
+        // Preserve the draft and the original concurrency guard.
+        throw Object.assign(Error('Den sparade versionen skiljer sig från dina val. Jämför innan du sparar.'),{status:409,lineupVerifiedConflict:true});
+      }
+    }
+    const attempt={token,base,desired,count:entries.length};
+    try{
+      if(window.Auth?.getToken?.()!==token)throw Object.assign(Error('Inloggningen ändrades.'),{status:401});
+      const result=await adminRequest(path,'POST',{config,players,coaches,base},{timeoutMs:15000});
+      if(!result.row?.id)throw lineupUnconfirmed();
+      uncertainLineupSaves.delete(key);
+      return asSaved(result.row,result.base);
+    }catch(error){
+      const status=Number(error?.status);
+      if(status>=400&&status<500&&status!==408)throw error;
+      uncertainLineupSaves.set(key,attempt);
+      const current=await read();
+      if(confirmed(current,attempt)){
+        uncertainLineupSaves.delete(key);invalidateReads();
+        return asSaved(current.row,current.base,true);
+      }
+      // Never replay a possibly committed write during this save attempt.
+      throw lineupUnconfirmed();
+    }
+  }
   const normalizeMatchConfigs=(configs,poolId)=>configs.filter(r=>first(r.Poolspel)==id(poolId)).map(r=>({id:r.id,pool_id:id(poolId),lag_no:num(r.Lagnummer,1),match_no:num(r.Matchnummer,1),start_time:r.Starttid||null,opponent:r.Motståndare||'',plan:r.Plan||'',player_count:num(r['Antal spelare']),goalie_player_id:first(r.Målvakt),players_on_field:linked(r['Spelare på plan'])})).sort((a,b)=>a.lag_no-b.lag_no||a.match_no-b.match_no);
   async function listPoolTeamMatchConfigs(poolId){return normalizeMatchConfigs(await rows('matchkonfiguration',await teamId(),false,{pool_id:poolId}),poolId)}
   async function listPoolMatchSummaries(poolIds){
@@ -232,7 +308,7 @@ window.DB = (() => {
     return [...result.values()].map(r=>({...r,total_matches:r.goalie_matches+r.player_matches})).sort((a,b)=>b.total_matches-a.total_matches||b.player_matches-a.player_matches||a.name.localeCompare(b.name,'sv')||a.id-b.id);
   }
   async function listPlayerCoachMap(){const [map,players,coaches]=await Promise.all([rows('spelaretranare',await teamId()),listPlayers(),listCoaches()]);return map.map(r=>({id:r.id,player_name:players.find(p=>p.id===first(r.Spelare))?.full_name||'',coach_name:coaches.find(c=>c.id===first(r.Tränare))?.full_name||''})).filter(r=>r.player_name)}
-  async function adminRequest(path,method,payload){
+  async function adminRequest(path,method,payload,{timeoutMs}={}){
     const personalPoolWrite = window.APP_CONFIG?.REQUIRE_PERSONAL_POOL_WRITES === true &&
       (/^\/api\/bytesschema\/retime$/.test(path) || /^\/api\/poolspel(?:\/\d+(?:\/(?:aktiv|match-info|lineup|material))?)?$/.test(path)) &&
       ['POST','PATCH','PUT','DELETE'].includes(method);
@@ -262,9 +338,10 @@ window.DB = (() => {
       if (window.Auth?.activeTeam?.() !== team)
         throw new Error('Lagvalet ändrades. Välj lag och försök igen.');
     }
-    const response=await fetch(`${API}${path}`,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload)});
-    let data;try{data=await response.json()}catch{throw new Error('Ogiltigt svar från servern')}
-    if(!response.ok||!data.ok)throw new Error(data.error||'Kunde inte spara');
+    const signal=timeoutMs&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(timeoutMs):undefined;
+    const response=await fetch(`${API}${path}`,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload),...(signal?{signal}:{})});
+    let data;try{data=await response.json()}catch{throw Object.assign(Error('Ogiltigt svar från servern'),{status:response.status})}
+    if(!response.ok||!data.ok)throw Object.assign(Error(data.error||'Kunde inte spara'),{status:response.status});
     invalidateReads();window.NSKViewCache?.clear();try{sessionStorage.removeItem('nsk_view_cache_v1');}catch{}
     return data;
   }
