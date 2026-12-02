@@ -68,6 +68,17 @@
     const button=document.createElement('button');button.type='button';button.dataset.completeCalendar=String(pool.id);button.textContent='Komplettera matcher från spelschemat';button.className='row-btn nsk-action';button.onclick=async()=>{if(!confirm('Komplettera saknade matcher och starttider? Befintliga uppställningar och ifyllda tider behålls.'))return;button.disabled=true;try{const {completeCalendarPool}=await import(new URL('calendar-match-plan.mjs',nskVersionRoot()).href);const result=await completeCalendarPool(DB,pool.id,matchesForPool(candidates[0],[]));button.textContent=result.added+' matcher tillagda, '+(result.updated||0)+' tider kompletterade.';}catch(error){button.disabled=false;alert(error.message);}};card.querySelector('.nsk-pool-secondary-actions')?.append(button);
    }
  }
+ // Calendar ordering and counts use the summary only. Build controls and match
+ // rows on the first opening, so closed/archive cards cost no detail DOM.
+ function appendLazyCalendarCard(row,summary,buildContent){
+  row.append(summary);
+  function open(){
+   if(!row.open)return;
+   row.append(buildContent());
+   row.removeEventListener('toggle',open);
+  }
+  row.addEventListener('toggle',open);
+ }
  let latestCalendarPools=null;
  window.addEventListener('nsk:saved-pools-rendered',()=>{show();});
  function renderUpcomingCalendarPools(items,calendarMatches=[]){
@@ -105,91 +116,93 @@
    chevron.setAttribute('aria-hidden','true');
    chevron.textContent='⌄';
    summary.append(name,origin,chevron);if(item.calendarHidden){const badge=document.createElement('small');badge.className='small';badge.textContent=' · Borttagen';name.append(badge);}
-   const content=document.createElement('div');
-   content.className='nsk-pool-content';
-   const note=document.createElement('p');
-   note.textContent='Importerat från SvenskaLag. Matchschema och laguppställning är ännu inte skapade i NSK.';
-   note.className='small';
-   note.textContent='Källa: '+(item.source||'SvenskaLag')+'.';if(item.sourceUrl){const link=document.createElement('a');link.href=item.sourceUrl;link.target='_blank';link.rel='noopener';link.textContent=' Visa spelschemat';note.append(link);}
-   if(item.notice){const warning=document.createElement('p');warning.textContent=item.notice;warning.className='small';warning.setAttribute('role','alert');content.append(warning);}
    const matches=matchesForPool(item,calendarMatches);
    const gathering=nskPoolGathering(matches.map(match=>match.startTime));
    if(gathering)origin.textContent+=' • '+gathering;
-   if(matches.length){
-    const matchBox=document.createElement('div');matchBox.className='nsk-pool-match-summary';
-    const heading=document.createElement('strong');heading.textContent='Matcher';const bar=document.createElement('div');bar.className='nsk-pool-match-heading';bar.append(heading);if(!item.calendarHidden){const edit=document.createElement('button');edit.type='button';edit.className='row-btn nsk-schedule-edit-button';edit.textContent='Redigera';edit.dataset.editCalendarSchedule='1';edit._calendarSchedule={...item,matches};bar.append(edit);}matchBox.append(bar);
-    const teamCount=matches.length>4?2:1;
-    const firstTeamCount=Math.ceil(matches.length/teamCount);
-    let lastTeam=0;
-    matches.forEach((m,i)=>{
-     const team=i<firstTeamCount?1:2;
-     const matchNo=team===1?i+1:i-firstTeamCount+1;
-     if(team!==lastTeam){const teamHeading=document.createElement('strong');teamHeading.textContent='Lag '+team;const group=document.createElement('div');group.className='nsk-pool-match-team';group.append(teamHeading);matchBox.append(group);lastTeam=team;}
-     const group=matchBox.lastElementChild;
-     const line=document.createElement('div');line.className='small nsk-pool-match-line';
-     group.append(line);
-     for(const [cls,label] of [['nsk-pool-match-number','Match '+matchNo],['nsk-pool-match-time',m.startTime||'Tid ej angiven'],['nsk-pool-match-opponent',m.opponent]]){const span=document.createElement('span');span.className=cls;span.textContent=label;line.append(span);}
-    });
-    content.append(matchBox);
-   }else{
-    const missing=document.createElement('p');missing.className='small';missing.textContent='Matchuppgifter har ännu inte hämtats till NSK. De kan finnas publicerade i SvenskaLag.';content.append(missing);if(!item.calendarHidden){const edit=document.createElement('button');edit.type='button';edit.className='row-btn nsk-schedule-edit-button';edit.textContent='Redigera matcher';edit.dataset.editCalendarSchedule='1';edit._calendarSchedule={...item,matches:[]};content.append(edit);}
-   }
-   const grid=document.createElement('div');grid.className='nsk-pool-grid';
-   for(const [symbol,label] of [['♙','Laguppställning'],['↻','Bytesschema']]){
-    const button=document.createElement('button');button.type='button';button.className='nsk-pool-function';
-    button.addEventListener('click',()=>openCalendarPool(label==='Bytesschema'?'shift':'lineup',button));
-    const icon=document.createElement('span');icon.className='nsk-pool-function-icon';icon.setAttribute('aria-hidden','true');icon.textContent=symbol;
-    const name=document.createElement('span');name.textContent=label;button.append(icon,name);grid.append(button);
-   }
-   grid.hidden=!!item.calendarHidden;content.append(grid);
-   content.append(note);
-   const actions=document.createElement('div');
-   actions.className='nsk-pool-actions';
-   const create=document.createElement('button');
-   create.type='button';
-   create.className='start-pool-btn nsk-action nsk-action--primary nsk-action--wide';
-   create.textContent='Påbörja poolspel';
-   async function openCalendarPool(action,button){
-    if(item.notice&&action!=='edit'&&!confirm(item.notice+' Fortsätta?'))return;
-    if(action==='finish'&&!confirm('Avsluta poolspelet? Matcher, laguppställningar och bytesscheman sparas.'))return;
-    button.disabled=true;
-    try{
-     const pools=await DB.listPools();
-     const match=pools.find(p=>samePool(p,item,pools));
-     if(match){
-      if(action==='edit'){sessionStorage.setItem('nsk2_edit_pool_id',String(match.id));(window.NSKNavigate||((url)=>{(window.location||location).href=url;}))('../skapapoolspel/');return;}
-      if(action==='finish'){await DB.updatePoolActive(match.id,false);(window.NSKNavigate?window.NSKNavigate(location.href,{reload:true,replace:true}):location.reload());return;}
-      sessionStorage.setItem('nsk2_pool_id',String(match.id));sessionStorage.setItem('nsk2_lag_nr','1');sessionStorage.setItem('nsk2_match_no','1');
-      (window.NSKNavigate||((url)=>{(window.location||location).href=url;}))(action==='shift'?'../bytesschema/':action==='lineup'?'../laguppstallning/index.html':'../lag/');return;
-     }
-     const validMatches=matchesForPool(item,calendarMatches);
-     if(!validMatches.length&&action!=='edit')throw Error('Kalendern saknar matchuppgifter. Öppna Redigera för att komplettera och spara poolspelet.');
-     sessionStorage.removeItem('nsk2_edit_pool_id');
-     sessionStorage.removeItem('nsk2_calendar_auto_save_once');
-     sessionStorage.setItem('nsk2_svenskalag_pool_draft',JSON.stringify({date:item.date,place:poolLocation(item).city,hall:poolLocation(item).hall,matches:validMatches.map(m=>({startTime:m.startTime,opponent:m.opponent,place:m.place||''}))}));
-     if(action!=='edit')sessionStorage.setItem('nsk2_calendar_auto_save_once','1');
-     const query=new URLSearchParams({calendar_action:action,calendar_date:item.date,calendar_place:poolLocation(item).city||''});
-     (window.NSKNavigate||((url)=>{(window.location||location).href=url;}))('../skapapoolspel/?'+query);
-    }catch(error){button.disabled=false;alert(error.message||'Poolspelet kunde inte öppnas.');}
-   }
-   create.addEventListener('click',()=>openCalendarPool('start',create));
-   create.hidden=!!item.calendarHidden;actions.append(create);
-   const secondary=document.createElement('div');secondary.className='nsk-pool-secondary-actions';
-   for(const [label,action,cls] of [['Redigera','edit','edit'],['Avsluta','finish','finish']]){
-    const button=document.createElement('button');button.type='button';button.className='row-btn nsk-action nsk-action--'+cls;button.textContent=label;button.hidden=!!item.calendarHidden;
-    button.addEventListener('click',()=>openCalendarPool(action,button));secondary.append(button);
-   }
-   const remove=document.createElement('button');remove.type='button';remove.className='row-btn nsk-action nsk-action--delete';remove.textContent=item.calendarHidden?'Ta bort permanent':'Ta bort';
-   remove.addEventListener('click',async()=>{
-    if(!confirm(item.calendarHidden?'Ta bort poolspelet permanent? Detta kan inte ångras.':'Flytta poolspelet till Avslutade och markera det som Borttagen?'))return;
-    remove.disabled=true;
-    try{if(item.calendarHidden)await changeCalendarVisibility(item,true);await changeCalendarVisibility(item,true,!!item.calendarHidden);await show();if(item.calendarHidden)return;const message=document.createElement('p');message.textContent='Poolspelet har tagits bort. ';const undo=document.createElement('button');undo.type='button';undo.textContent='Ångra';undo.onclick=async()=>{undo.disabled=true;try{await changeCalendarVisibility(item,false);message.remove();await show();}catch(error){undo.disabled=false;alert(error.message);}};message.append(undo);section.append(message);}
-    catch(error){remove.disabled=false;alert(error.message||'Poolspelet kunde inte tas bort.');}
-   });secondary.append(remove);
-   if(item.calendarHidden){const restore=document.createElement('button');restore.type='button';restore.className='row-btn nsk-action';restore.textContent='Återställ';restore.onclick=async()=>{restore.disabled=true;try{await changeCalendarVisibility(item,false);await show();}catch(error){restore.disabled=false;alert(error.message);}};secondary.append(restore);}
-   actions.append(secondary);
-   content.append(actions);
-   row.append(summary,content);
+   appendLazyCalendarCard(row,summary,()=>{
+    const content=document.createElement('div');
+    content.className='nsk-pool-content';
+    const note=document.createElement('p');
+    note.textContent='Importerat från SvenskaLag. Matchschema och laguppställning är ännu inte skapade i NSK.';
+    note.className='small';
+    note.textContent='Källa: '+(item.source||'SvenskaLag')+'.';if(item.sourceUrl){const link=document.createElement('a');link.href=item.sourceUrl;link.target='_blank';link.rel='noopener';link.textContent=' Visa spelschemat';note.append(link);}
+    if(item.notice){const warning=document.createElement('p');warning.textContent=item.notice;warning.className='small';warning.setAttribute('role','alert');content.append(warning);}
+    if(matches.length){
+     const matchBox=document.createElement('div');matchBox.className='nsk-pool-match-summary';
+     const heading=document.createElement('strong');heading.textContent='Matcher';const bar=document.createElement('div');bar.className='nsk-pool-match-heading';bar.append(heading);if(!item.calendarHidden){const edit=document.createElement('button');edit.type='button';edit.className='row-btn nsk-schedule-edit-button';edit.textContent='Redigera';edit.dataset.editCalendarSchedule='1';edit._calendarSchedule={...item,matches};bar.append(edit);}matchBox.append(bar);
+     const teamCount=matches.length>4?2:1;
+     const firstTeamCount=Math.ceil(matches.length/teamCount);
+     let lastTeam=0;
+     matches.forEach((m,i)=>{
+      const team=i<firstTeamCount?1:2;
+      const matchNo=team===1?i+1:i-firstTeamCount+1;
+      if(team!==lastTeam){const teamHeading=document.createElement('strong');teamHeading.textContent='Lag '+team;const group=document.createElement('div');group.className='nsk-pool-match-team';group.append(teamHeading);matchBox.append(group);lastTeam=team;}
+      const group=matchBox.lastElementChild;
+      const line=document.createElement('div');line.className='small nsk-pool-match-line';
+      group.append(line);
+      for(const [cls,label] of [['nsk-pool-match-number','Match '+matchNo],['nsk-pool-match-time',m.startTime||'Tid ej angiven'],['nsk-pool-match-opponent',m.opponent]]){const span=document.createElement('span');span.className=cls;span.textContent=label;line.append(span);}
+     });
+     content.append(matchBox);
+    }else{
+     const missing=document.createElement('p');missing.className='small';missing.textContent='Matchuppgifter har ännu inte hämtats till NSK. De kan finnas publicerade i SvenskaLag.';content.append(missing);if(!item.calendarHidden){const edit=document.createElement('button');edit.type='button';edit.className='row-btn nsk-schedule-edit-button';edit.textContent='Redigera matcher';edit.dataset.editCalendarSchedule='1';edit._calendarSchedule={...item,matches:[]};content.append(edit);}
+    }
+    const grid=document.createElement('div');grid.className='nsk-pool-grid';
+    for(const [symbol,label] of [['♙','Laguppställning'],['↻','Bytesschema']]){
+     const button=document.createElement('button');button.type='button';button.className='nsk-pool-function';
+     button.addEventListener('click',()=>openCalendarPool(label==='Bytesschema'?'shift':'lineup',button));
+     const icon=document.createElement('span');icon.className='nsk-pool-function-icon';icon.setAttribute('aria-hidden','true');icon.textContent=symbol;
+     const name=document.createElement('span');name.textContent=label;button.append(icon,name);grid.append(button);
+    }
+    grid.hidden=!!item.calendarHidden;content.append(grid);
+    content.append(note);
+    const actions=document.createElement('div');
+    actions.className='nsk-pool-actions';
+    const create=document.createElement('button');
+    create.type='button';
+    create.className='start-pool-btn nsk-action nsk-action--primary nsk-action--wide';
+    create.textContent='Påbörja poolspel';
+    async function openCalendarPool(action,button){
+     if(item.notice&&action!=='edit'&&!confirm(item.notice+' Fortsätta?'))return;
+     if(action==='finish'&&!confirm('Avsluta poolspelet? Matcher, laguppställningar och bytesscheman sparas.'))return;
+     button.disabled=true;
+     try{
+      const pools=await DB.listPools();
+      const match=pools.find(p=>samePool(p,item,pools));
+      if(match){
+       if(action==='edit'){sessionStorage.setItem('nsk2_edit_pool_id',String(match.id));(window.NSKNavigate||((url)=>{(window.location||location).href=url;}))('../skapapoolspel/');return;}
+       if(action==='finish'){await DB.updatePoolActive(match.id,false);(window.NSKNavigate?window.NSKNavigate(location.href,{reload:true,replace:true}):location.reload());return;}
+       sessionStorage.setItem('nsk2_pool_id',String(match.id));sessionStorage.setItem('nsk2_lag_nr','1');sessionStorage.setItem('nsk2_match_no','1');
+       (window.NSKNavigate||((url)=>{(window.location||location).href=url;}))(action==='shift'?'../bytesschema/':action==='lineup'?'../laguppstallning/index.html':'../lag/');return;
+      }
+      const validMatches=matchesForPool(item,calendarMatches);
+      if(!validMatches.length&&action!=='edit')throw Error('Kalendern saknar matchuppgifter. Öppna Redigera för att komplettera och spara poolspelet.');
+      sessionStorage.removeItem('nsk2_edit_pool_id');
+      sessionStorage.removeItem('nsk2_calendar_auto_save_once');
+      sessionStorage.setItem('nsk2_svenskalag_pool_draft',JSON.stringify({date:item.date,place:poolLocation(item).city,hall:poolLocation(item).hall,matches:validMatches.map(m=>({startTime:m.startTime,opponent:m.opponent,place:m.place||''}))}));
+      if(action!=='edit')sessionStorage.setItem('nsk2_calendar_auto_save_once','1');
+      const query=new URLSearchParams({calendar_action:action,calendar_date:item.date,calendar_place:poolLocation(item).city||''});
+      (window.NSKNavigate||((url)=>{(window.location||location).href=url;}))('../skapapoolspel/?'+query);
+     }catch(error){button.disabled=false;alert(error.message||'Poolspelet kunde inte öppnas.');}
+    }
+    create.addEventListener('click',()=>openCalendarPool('start',create));
+    create.hidden=!!item.calendarHidden;actions.append(create);
+    const secondary=document.createElement('div');secondary.className='nsk-pool-secondary-actions';
+    for(const [label,action,cls] of [['Redigera','edit','edit'],['Avsluta','finish','finish']]){
+     const button=document.createElement('button');button.type='button';button.className='row-btn nsk-action nsk-action--'+cls;button.textContent=label;button.hidden=!!item.calendarHidden;
+     button.addEventListener('click',()=>openCalendarPool(action,button));secondary.append(button);
+    }
+    const remove=document.createElement('button');remove.type='button';remove.className='row-btn nsk-action nsk-action--delete';remove.textContent=item.calendarHidden?'Ta bort permanent':'Ta bort';
+    remove.addEventListener('click',async()=>{
+     if(!confirm(item.calendarHidden?'Ta bort poolspelet permanent? Detta kan inte ångras.':'Flytta poolspelet till Avslutade och markera det som Borttagen?'))return;
+     remove.disabled=true;
+     try{if(item.calendarHidden)await changeCalendarVisibility(item,true);await changeCalendarVisibility(item,true,!!item.calendarHidden);await show();if(item.calendarHidden)return;const message=document.createElement('p');message.textContent='Poolspelet har tagits bort. ';const undo=document.createElement('button');undo.type='button';undo.textContent='Ångra';undo.onclick=async()=>{undo.disabled=true;try{await changeCalendarVisibility(item,false);message.remove();await show();}catch(error){undo.disabled=false;alert(error.message);}};message.append(undo);section.append(message);}
+     catch(error){remove.disabled=false;alert(error.message||'Poolspelet kunde inte tas bort.');}
+    });secondary.append(remove);
+    if(item.calendarHidden){const restore=document.createElement('button');restore.type='button';restore.className='row-btn nsk-action';restore.textContent='Återställ';restore.onclick=async()=>{restore.disabled=true;try{await changeCalendarVisibility(item,false);await show();}catch(error){restore.disabled=false;alert(error.message);}};secondary.append(restore);}
+    actions.append(secondary);
+    content.append(actions);
+    return content;
+   });
    if(item.calendarHidden&&archivedSection)archivedFragment.append(row);else fragment.append(row);
   }
   section.append(fragment);if(archivedSection){archivedSection.append(archivedFragment);const count=archivedSection.querySelectorAll(':scope > details.nsk-pool-row').length;archivedSection.querySelector('h2').textContent='Avslutade poolspel ('+count+')';const empty=archivedSection.querySelector('.listrow');if(empty)empty.hidden=count>0;}
@@ -239,34 +252,37 @@
      const time=document.createElement('span');time.className='nsk-training-time';time.textContent=[item.startTime||item.start_time,item.endTime||item.end_time].filter(Boolean).join('–');
      const arrow=document.createElement('span');arrow.className='nsk-pool-chevron';arrow.setAttribute('aria-hidden','true');arrow.textContent='⌄';
      summary.append(name,hall,time,arrow);
-     const content=document.createElement('div');content.className='nsk-pool-content';
-     content.innerHTML=window.NSKTrainingCards.actions(item.date,item.hall||'');
-     if(context?.canRemove){
-      const actions=document.createElement('div');actions.className='nsk-training-delete-row';
-      const remove=document.createElement('button');remove.type='button';remove.className='nsk-training-delete';remove.textContent='Ta bort';
-      const status=document.createElement('p');status.className='small';status.setAttribute('role','status');
-      remove.addEventListener('click',async()=>{
-       if(Auth.activeTeam()!==context.team||Auth.getToken()!==context.token)return;
-       if(!confirm('Ta bort kalenderträningen '+item.date+' för hela laget?'))return;
-       remove.disabled=true;
-       try{
-        const response=await fetch(context.url+'&action=calendar-training-remove',{
-         method:'POST',headers:{Authorization:'Bearer '+context.token,'Content-Type':'application/json'},
-         body:JSON.stringify({date:item.date}),cache:'no-store'
-        });
-        const result=await response.json();
-        if(!response.ok||result.removed!==true)throw Error(result.error||'Kalenderträningen kunde inte tas bort.');
-        window.NSKViewCache?.clear();
-        if(trainingSnapshot===context){
-         context.items=context.items.filter(training=>training.date!==item.date);
-         renderCalendarTrainings(context.items,context);
-        }
-       }catch(error){status.textContent=error.message||'Kalenderträningen kunde inte tas bort.';}
-       finally{remove.disabled=false;}
-      });
-      actions.append(remove,status);content.append(actions);
-     }
-     row.append(summary,content);const pastTitle=trainingBox.querySelector('#pastTrainingsTitle');trainingBox.append(row);
+     appendLazyCalendarCard(row,summary,()=>{
+      const content=document.createElement('div');content.className='nsk-pool-content';
+      content.innerHTML=window.NSKTrainingCards.actions(item.date,item.hall||'');
+      if(context?.canRemove){
+       const actions=document.createElement('div');actions.className='nsk-training-delete-row';
+       const remove=document.createElement('button');remove.type='button';remove.className='nsk-training-delete';remove.textContent='Ta bort';
+       const status=document.createElement('p');status.className='small';status.setAttribute('role','status');
+       remove.addEventListener('click',async()=>{
+        if(Auth.activeTeam()!==context.team||Auth.getToken()!==context.token)return;
+        if(!confirm('Ta bort kalenderträningen '+item.date+' för hela laget?'))return;
+        remove.disabled=true;
+        try{
+         const response=await fetch(context.url+'&action=calendar-training-remove',{
+          method:'POST',headers:{Authorization:'Bearer '+context.token,'Content-Type':'application/json'},
+          body:JSON.stringify({date:item.date}),cache:'no-store'
+         });
+         const result=await response.json();
+         if(!response.ok||result.removed!==true)throw Error(result.error||'Kalenderträningen kunde inte tas bort.');
+         window.NSKViewCache?.clear();
+         if(trainingSnapshot===context){
+          context.items=context.items.filter(training=>training.date!==item.date);
+          renderCalendarTrainings(context.items,context);
+         }
+        }catch(error){status.textContent=error.message||'Kalenderträningen kunde inte tas bort.';}
+        finally{remove.disabled=false;}
+       });
+       actions.append(remove,status);content.append(actions);
+      }
+      return content;
+     });
+     trainingBox.append(row);
     }
     const pastTitle=trainingBox.querySelector('#pastTrainingsTitle');
     const upcomingRows=Array.from(trainingBox.querySelectorAll('details[data-date]')).filter(row=>decodeURIComponent(row.dataset.date)>=today);

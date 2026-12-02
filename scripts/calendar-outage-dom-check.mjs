@@ -14,7 +14,17 @@ test('calendar alias consolidation and removal work while optional match summari
   const active=()=>w.document.querySelectorAll('.pool-overview-section')[0],archived=()=>w.document.querySelectorAll('.pool-overview-section')[1];
   async function until(check){for(let i=0;i<100;i++){if(check())return;await new Promise(r=>setTimeout(r,10));}throw Error(w.document.body.textContent);}
   await until(()=>active().querySelectorAll('details').length===1);assert.match(active().textContent,/Smehallen/);assert.doesNotMatch(active().querySelector('summary').textContent,/EV inställd/);
-  [...active().querySelectorAll('button')].find(b=>b.textContent==='Ta bort').click();await until(()=>archived().querySelectorAll('details').length===1);assert.equal(active().querySelectorAll('details').length,0);assert.deepEqual(writes[0].keys.sort(),keys.sort());assert.equal(writes[0].hidden,true);
+  const row=active().querySelector('details');
+  assert.equal(row.querySelector('.nsk-pool-content'),null);
+  assert.match(row.querySelector('summary').textContent,/Samling kl 11:00/);
+  row.querySelector('summary').click();
+  await until(()=>row.querySelector('.nsk-pool-content'));
+  const detail=row.querySelector('.nsk-pool-content');
+  assert.match(detail.textContent,/Test A/);
+  assert.match(detail.textContent,/Test B/);
+  row.querySelector('summary').click();row.querySelector('summary').click();
+  assert.equal(row.querySelector('.nsk-pool-content'),detail);
+  [...detail.querySelectorAll('button')].find(b=>b.textContent==='Ta bort').click();await until(()=>archived().querySelectorAll('details').length===1);assert.equal(active().querySelectorAll('details').length,0);assert.deepEqual(writes[0].keys.sort(),keys.sort());assert.equal(writes[0].hidden,true);
  }finally{w.close();}
 });
 
@@ -29,7 +39,13 @@ test('training cards render before pools and survive saved-session rendering wit
   w.fetch=async input=>{reads++;const url=new URL(input);return Response.json(url.pathname==='/api/lag'?{results:[{id:18,Namn:'NSK Team 18','Säsong':'2026'}]}:{items:[{type:'training',date:'2099-11-08',hall:'Lilla hallen',startTime:'17:00',endTime:'18:00'}]});};
   w.eval(readFileSync(new URL('../svenskalag-home.js',import.meta.url),'utf8').replace("await import(new URL('calendar-pool-reconcile.mjs?v='+encodeURIComponent(window.NSK_VERSION||'1'),nskVersionRoot()).href)",'window.TestCalendar'));
   for(let i=0;i<100&&!w.document.querySelector('[data-svenskalag-training]');i++)await new Promise(resolve=>setTimeout(resolve,5));
+  const row=w.document.querySelector('[data-svenskalag-training]');
   assert.match(w.document.querySelector('#activityList').textContent,/Lilla hallen/);assert.equal(reads,2);
+  assert.equal(row.querySelector('.nsk-pool-content'),null);
+  row.querySelector('summary').click();
+  for(let i=0;i<100&&!row.querySelector('.nsk-pool-content');i++)await new Promise(resolve=>setTimeout(resolve,5));
+  assert.match(row.querySelector('.nsk-pool-content').textContent,/Planera/);
+  assert.equal(reads,2,'Opening imported training controls does not refetch the calendar');
   w.document.querySelector('#activityList').innerHTML='<details data-date="2099-11-08"><span class="nsk-pool-hall">Hall ej vald</span><span class="nsk-training-time"></span></details>';
   w.dispatchEvent(new w.Event('nsk:saved-trainings-rendered'));
   assert.equal(w.document.querySelectorAll('#activityList details').length,1);

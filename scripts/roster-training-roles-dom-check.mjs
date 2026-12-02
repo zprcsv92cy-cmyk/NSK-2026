@@ -60,3 +60,33 @@ test('staff permission refresh preserves typing and open forms while revocation 
   verify=async()=>{throw Error('offline');};await w.syncStaffForTest();assert.equal(input.disabled,true);assert.match(w.document.getElementById('truppenMsg').textContent,/Behörigheten kunde inte kontrolleras/);
  }finally{w.close();}
 });
+
+test('roster tabs and search load only profile images that become visible',async()=>{
+ const person=(name,kind,id)=>'<details class="person-row"><summary><button data-roster-name="'+kind+':'+id+'" data-roster-team="18"><span class="roster-shirt"><img src="../icon-192.png" alt=""></span><span class="roster-name">'+name+'</span></button></summary></details>';
+ const page='<section><div id="playersList">'+person('Anna Spelare','player',1)+person('Bo Spelare','player',2)+'</div></section><section><div id="coachesList">'+person('Patrik Tränare','coach',3)+'</div></section>';
+ const dom=new JSDOM(page,{url:'https://test.invalid/truppen/',runScripts:'outside-only'});
+ const w=dom.window,calls=[],observed=new Set();
+ let callback;
+ try{
+  await ready(w);
+  w.IntersectionObserver=class{constructor(fn){callback=fn;}observe(node){observed.add(node);}unobserve(node){observed.delete(node);}};
+  w.PersonPhotos={mount:(_,team,kind,id)=>calls.push([team,kind,id])};
+  w.eval(read('roster-view.js'));
+  const [anna,bo]=w.document.querySelectorAll('#playersList img'),coach=w.document.querySelector('#coachesList img');
+  assert.equal(w.document.getElementById('roster-tab-0').textContent,'Spelare (2)');
+  assert.deepEqual([...observed],[anna,bo]);
+  assert.deepEqual(calls,[]);
+  callback([{target:anna,isIntersecting:true},{target:bo,isIntersecting:false}]);
+  assert.deepEqual(calls,[['18','player','1']]);
+  const search=w.document.getElementById('rosterNameSearch');
+  search.value='Anna';search.dispatchEvent(new w.Event('input'));
+  assert.equal(observed.has(bo),false);
+  callback([{target:bo,isIntersecting:true}]);
+  assert.equal(calls.length,1);
+  search.value='';search.dispatchEvent(new w.Event('input'));
+  w.document.getElementById('roster-tab-1').click();
+  assert.deepEqual([...observed],[coach]);
+  callback([{target:coach,isIntersecting:true}]);
+  assert.deepEqual(calls,[['18','player','1'],['18','coach','3']]);
+ }finally{w.close();}
+});
