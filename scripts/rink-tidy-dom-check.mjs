@@ -72,7 +72,7 @@ $('rinkTidy').click();$('rinkTidyApply').click();await new Promise(r=>setTimeout
 // Place an uneven course and draw through the real pointer handlers.
 const {asymmetricSlalom}=await import('./fixtures/asymmetric-slalom.mjs'),[stroke,...tires]=asymmetricSlalom();
 w.confirm=()=>true;let uid=0;w.crypto.randomUUID=()=> 'asym-ui-'+(++uid);$('rinkClear').click();
-const svg=$('rinkSvg');svg.getScreenCTM=()=>({a:1,b:0,inverse:()=>({})});svg.createSVGPoint=()=>({x:0,y:0,matrixTransform(){return {x:this.x,y:this.y};}});svg.setPointerCapture=()=>{};
+const svg=$('rinkSvg'),background=svg.querySelector('[data-rink-background]');svg.getScreenCTM=()=>({a:1,b:0,inverse:()=>({})});svg.createSVGPoint=()=>({x:0,y:0,matrixTransform(){return {x:this.x,y:this.y};}});svg.setPointerCapture=()=>{};
 const pointer=(type,p)=>{const e=new w.Event(type,{bubbles:true,cancelable:true});for(const [key,value] of Object.entries({clientX:p.x,clientY:p.y,pointerId:1,isPrimary:true,pointerType:'mouse',button:0}))Object.defineProperty(e,key,{value});svg.dispatchEvent(e);};
 w.document.querySelector('[data-tool="tire"]').click();
 $('rinkSymbolsMenu').open=true;
@@ -86,4 +86,40 @@ $('rinkTidy').click();assert.equal($('rinkTidyApply').disabled,false);assert.equ
 $('rinkTidyApply').click();await new Promise(r=>setTimeout(r,300));const after=JSON.parse(w.localStorage.getItem('nsk_rink_draft_v2')).marks,route=after.find(m=>m.type==='curve');assert.equal(route.routeStyle,'planned');assert.deepEqual(after.filter(m=>m.type==='tire'),before.filter(m=>m.type==='tire'));
 const radii=tires.map(t=>{const radius=Math.min(...route.points.map(p=>Math.hypot(p.x-t.x,p.y-t.y)));assert.ok(route.points.filter(p=>Math.abs(Math.hypot(p.x-t.x,p.y-t.y)-radius)<1e-6).length>=8);return radius;});assert.ok(Math.max(...radii)-Math.min(...radii)<1e-6);
 if(process.env.NSK_RINK_QA_OUT){fs.mkdirSync(process.env.NSK_RINK_QA_OUT,{recursive:true});fs.writeFileSync(process.env.NSK_RINK_QA_OUT+'/asymmetric-slalom.json',JSON.stringify({before:before.map(m=>m.type==='curve'?{...m,rendered:w.NskRoutePlanner.rendered(m)}:m),after:after.map(m=>m.type==='curve'?{...m,rendered:w.NskRoutePlanner.rendered(m)}:m)}));}
+assert.equal(svg.querySelector('[data-rink-background]'),background);
+const blobText=blob=>new Promise((resolve,reject)=>{
+ const reader=new w.FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsText(blob);
+});
+const assertPortableSvg=text=>{
+ const picture=new w.DOMParser().parseFromString(text,'image/svg+xml');
+ assert.equal(picture.querySelector('parsererror'),null);
+ assert.equal(picture.documentElement.getAttribute('viewBox'),'0 0 480 860');
+ assert.match(picture.querySelector('[data-rink-background]').getAttribute('href'),/^data:image\/png;base64,/);
+ assert.equal(picture.querySelectorAll('[data-editor-ui]').length,0);
+ assert.equal(picture.querySelectorAll('[data-mark]').length,after.length);
+};
+let archived;
+Object.defineProperty(w,'indexedDB',{value:{open(){
+ const request={result:{transaction(){
+  const tx={objectStore:()=>({put(record){archived=record;queueMicrotask(()=>tx.oncomplete());}})};
+  return tx;
+ },close(){}}};
+ queueMicrotask(()=>request.onsuccess());return request;
+}}});
+$('rinkTitle').value='Testövning';$('rinkCategory').options[0].selected=true;
+$('rinkSave').click();await new Promise(r=>setImmediate(r));
+assert.equal(archived.filename,'hockeyovning.svg');
+assertPortableSvg(await blobText(archived.blob));
+assert.match($('rinkStatus').textContent,/Sparad i Övningsarkivet/);
+let exportSvg,rasterSize,download;
+w.URL.createObjectURL=blob=>{if(blob.type.startsWith('image/svg+xml'))exportSvg=blob;return 'blob:https://isolated.example.test/rink-test';};
+w.URL.revokeObjectURL=()=>{};
+w.Image=class{set src(_){this.onload();}};
+w.HTMLCanvasElement.prototype.getContext=()=>({drawImage(_image,x,y,width,height){rasterSize=[x,y,width,height];}});
+w.HTMLCanvasElement.prototype.toBlob=(callback,type)=>{assert.equal(type,'image/png');callback(new w.Blob(['synthetic raster'],{type}));};
+w.HTMLAnchorElement.prototype.click=function(){download=this.download;};
+$('rinkExport').click();
+assert.deepEqual(rasterSize,[0,0,960,1720]);assert.equal(download,'Testövning.png');
+assertPortableSvg(await blobText(exportSvg));
+assert.match($('rinkStatus').textContent,/Bilden exporterades/);
 dom.window.close();console.log('Actual rink DOM: preview, ghost, focus, cancel and accept passed; original storage untouched until accept; asymmetric slalom drawn by pointer input becomes five equal-radius turns.');
