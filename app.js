@@ -80,8 +80,17 @@ function showNskUpdate(version, appVersion) {
   notice.hidden = false;
 }
 
-async function checkAppVersion() {
-  if(window.NSKShellActive===false)return;
+let nskVersionCheckPending = null;
+function checkAppVersion() {
+  if(window.NSKShellActive===false)return Promise.resolve();
+  if(nskVersionCheckPending)return nskVersionCheckPending;
+  const pending = readPublishedNskVersion();
+  nskVersionCheckPending = pending;
+  const clear = () => { if(nskVersionCheckPending===pending)nskVersionCheckPending=null; };
+  pending.then(clear,clear);
+  return pending;
+}
+async function readPublishedNskVersion() {
   try {
     const res = await fetch(new URL("deploy.json?ts=" + Date.now(), nskVersionRoot()), { cache: "no-store" });
     if (!res.ok) throw new Error("Versionsfilen kunde inte hämtas");
