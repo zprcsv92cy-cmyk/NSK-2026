@@ -2299,7 +2299,7 @@ window.NSK2App = (() => {
         const saved=sessionStorage.getItem(`nsk2_team_match_${sessionStorage.getItem('nsk2_pool_id')}_${i}`)||'1';
         if(!syncFlowMatchChoices('shift',saved))return;
         setActiveShiftTeamButton(String(i));
-        await renderShiftSchema();
+        await renderShiftSchema(true);
       });
       box.appendChild(btn);
     }
@@ -2475,7 +2475,7 @@ window.NSK2App = (() => {
           }
           sessionStorage.setItem("nsk2_match_no", matchSelect.value || "1");
           setActiveShiftMatchButton(matchSelect.value || "1");
-          await renderShiftSchema();
+          await renderShiftSchema(true);
         });
       }
 
@@ -2492,15 +2492,24 @@ window.NSK2App = (() => {
     }
   }
 
-  async function renderShiftSchema() {
+  async function renderShiftSchema(preferBundled = false) {
     shiftLoadsInFlight++;
+    const render=()=>renderShiftSchemaData(preferBundled);
     try {
-      return await (DB.withReadSnapshot?DB.withReadSnapshot(renderShiftSchemaData):renderShiftSchemaData());
+      return await (DB.withReadSnapshot?DB.withReadSnapshot(render):render());
     } finally {
       shiftLoadsInFlight--;
     }
   }
-  async function renderShiftSchemaData() {
+  async function readShiftView(poolId, lagNo, matchNo, preferBundled) {
+    if(preferBundled&&DB.getMatchViewSnapshot)return DB.getMatchViewSnapshot(poolId,lagNo,matchNo);
+    const [pool,configs,shifts]=await Promise.all([
+      DB.getPool(poolId), DB.listPoolTeamMatchConfigs(poolId), DB.listShiftSchema(poolId,lagNo,matchNo)
+    ]);
+    const config=configs.find(r=>String(r.lag_no)===String(lagNo)&&String(r.match_no)===String(matchNo))||null;
+    return {pool,config,shifts,configs};
+  }
+  async function renderShiftSchemaData(preferBundled = false) {
     const generation=++shiftViewGeneration;
     if(!shiftBackgroundRefresh)setText("shiftMsg","");
     shiftUndo=null;if(byId('shiftUndoButton'))byId('shiftUndoButton').hidden=true;
@@ -2524,15 +2533,15 @@ window.NSK2App = (() => {
     for (const field of ['shiftStart','shiftDate','shiftOpponent','shiftPlan','shiftGoalieName','shiftCoachNames','shiftEquipmentName']) setText(field,'—');
     setText('matchReadiness','Hämtar matchens uppgifter…');
     }
-    const coachLoad=getCoachNamesForLag(poolId,lagNo,matchNo).then(data=>({data}),error=>({error}));
+    const shiftViewLoad=readShiftView(poolId,lagNo,matchNo,preferBundled);
+    const coachLoad=getCoachNamesForLag(poolId,lagNo,matchNo,async()=>(await shiftViewLoad).configs).then(data=>({data}),error=>({error}));
     const materialLoad=DB.getPoolMaterial?DB.getPoolMaterial(poolId).then(data=>({data}),error=>({error})):Promise.resolve({data:{name:'—'}});
     let loaded;
-    try{loaded=await Promise.all([DB.getPool(poolId),DB.listPoolTeamMatchConfigs(poolId),getPlayersCached(),DB.listShiftSchema(poolId,lagNo,matchNo)]);}
+    try{loaded=await Promise.all([shiftViewLoad,getPlayersCached()]);}
     catch(error){if(isCurrent()){wrap?.setAttribute('aria-busy','false');if(wrap)wrap.innerHTML='<p>Bytena kunde inte hämtas.</p><button type="button" id="retryShiftLoad">Försök igen</button>';byId('retryShiftLoad')?.addEventListener('click',()=>void renderShiftSchema());setText('appError',error.message==='Failed to fetch'?'Anslutningen till servern misslyckades. Försök igen.':error.message);}return;}
     if(!isCurrent())return;
-    const [pool,configs,players,rows]=loaded;
+    const [{pool,config:row,shifts:rows},players]=loaded;
     shiftStructure=shiftStructureOf(rows);
-    const row=configs.find(r=>String(r.lag_no)===String(lagNo)&&String(r.match_no)===String(matchNo))||null;
     const outfield=(row?.players_on_field||[]).filter(id=>String(id)!==String(row?.goalie_player_id));
     const expected=new Set(outfield.map(String));
     const valid=!!row?.goalie_player_id&&expected.size===Number(row.player_count)&&rows.length>0&&rows.every(r=>r.players_json.length===Number(pool?.players_on_field)&&r.players_json.every(id=>expected.has(String(id))))&&!pool?.pending_matches?.some(r=>Number(r.lag_no)===Number(lagNo)&&Number(r.match_no)===Number(matchNo));
@@ -2572,11 +2581,11 @@ window.NSK2App = (() => {
       // Saknat schema: återskapa bara den valda matchen, aldrig andra matcher.
       const source = row;
       const lineup = source?.id ? await DB.getLineup(source.id) : [];
+      if(!isCurrent())return;
       const hasPlayers = pool?.active!==false&&lineup.some(x => x.person_type === "player");
       wrap.innerHTML = hasPlayers
         ? `<div class="small" style="margin-bottom:12px">Bytesschemat saknas för Match ${esc(matchNo)}, Lag ${esc(lagNo)}, men laguppställningen finns kvar.</div><button type="button" class="row-btn nsk-action nsk-action--neutral" id="restoreMissingShift">Återskapa bytesschema för Match ${esc(matchNo)}</button>`
         : '<div class="small">Inget bytesschema ännu. Spara laguppställning först.</div>';
-      if(!isCurrent())return;
       const restore = byId("restoreMissingShift");
       if (restore) restore.addEventListener("click", async () => {
         if (!window.confirm(`Återskapa endast Match ${matchNo}, Lag ${lagNo} enligt aktuella poolspelsinställningar?`)) return;
@@ -2666,7 +2675,7 @@ window.NSK2App = (() => {
     });
   }
 
-  async function getCoachNamesForLag(poolId, lagNo, matchNo = "1") {
+  async function getCoachNamesForLag(poolId, lagNo, matchNo = "1", readConfigs = null) {
     const [coaches, selection] = await Promise.all([
       getCoachesCached(),
       typeof DB.getCoachSelection==='function'?DB.getCoachSelection(poolId,lagNo,matchNo):Promise.resolve(null)
@@ -2674,7 +2683,7 @@ window.NSK2App = (() => {
     const coachMap = {};
     coaches.forEach(c=>{coachMap[String(c.id)]=c.full_name;});
     if(selection?.saved)return selection.coach_ids.map(id=>coachMap[String(id)]||'').filter(Boolean).join(', ')||'—';
-    const rows = await DB.listPoolTeamMatchConfigs(poolId);
+    const rows = (readConfigs ? await readConfigs() : null) || await DB.listPoolTeamMatchConfigs(poolId);
     const firstRow = rows.find(r=>String(r.lag_no)===String(lagNo)&&String(r.match_no)===String(matchNo)) ||
       rows.find(r=>String(r.lag_no)===String(lagNo));
     if(!firstRow?.id)return "—";
@@ -2835,11 +2844,16 @@ window.NSK2App = (() => {
         if (document.hidden || window.NSKShellActive===false || matchvySaving || matchvyRefreshing || !matchvyCache) return;
         matchvyRefreshing = true;
         try {
-          const [fresh, currentRow, freshPool] = await Promise.all([
-            DB.listShiftSchema(poolId, lagNo, matchNo),
-            DB.getPoolTeamMatchConfig(poolId, lagNo, matchNo),
-            DB.getPool(poolId)
-          ]);
+          let fresh, currentRow, freshPool;
+          if(DB.getMatchViewSnapshot){
+            ({shifts:fresh,config:currentRow,pool:freshPool}=await DB.getMatchViewSnapshot(poolId,lagNo,matchNo));
+          }else{
+            [fresh,currentRow,freshPool]=await Promise.all([
+              DB.listShiftSchema(poolId,lagNo,matchNo),
+              DB.getPoolTeamMatchConfig(poolId,lagNo,matchNo),
+              DB.getPool(poolId)
+            ]);
+          }
           if (!matchvyCache || matchvySaving || matchvyCache.poolId !== poolId ||
               matchvyCache.lagNo !== lagNo || matchvyCache.matchNo !== matchNo) return;
           matchvyCache.rows = fresh;

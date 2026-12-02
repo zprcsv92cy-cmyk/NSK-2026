@@ -28,19 +28,25 @@ function rowId(row) {
 }
 
 export async function readPersonallyAuthorizedTeamCollection(request, env, {
-  listTrustedTeams, readRows, verifyPersonalSession
+  listTrustedTeams, readRows, verifyPersonalSession, readPoolState
 } = {}) {
   if (!(request instanceof Request)) return deny(400, 'Ogiltig begäran');
   if (request.method !== 'GET') return deny(405, 'Metoden stöds inte');
   const url = new URL(request.url);
   const match = /^\/api\/([a-z]+)$/.exec(url.pathname);
-  if (!match || !ALLOWED.has(match[1])) return deny(404, 'Okänd läsväg');
+  const snapshot = url.pathname === '/api/match-view-snapshot';
+  if (!snapshot && (!match || !ALLOWED.has(match[1]))) return deny(404, 'Okänd läsväg');
+  const table = snapshot ? 'match-view-snapshot' : match[1];
   let scope;
-  try{scope=parseCollectionMatchScope(url,match[1]);}catch{return deny(400,'Ogiltigt matchval');}
+  try{scope=parseCollectionMatchScope(url,snapshot?'bytesschema':table);}catch{return deny(400,'Ogiltigt matchval');}
   const teams = url.searchParams.getAll('team_id');
-  if (teams.length !== 1 || !/^[1-9]\d*$/.test(teams[0]) ||
-      !Number.isSafeInteger(Number(teams[0])) || url.searchParams.has('teamId'))
-    return deny(400, 'Ett giltigt lag krävs');
+  const stateValues=snapshot?url.searchParams.getAll('pool_state'):[];
+  const includeState=snapshot&&stateValues[0]==='1';
+  if (snapshot ? (teams.length!==0 || !scope.pool_id || !scope.lag_no || !scope.match_no ||
+      stateValues.length>1 || (stateValues.length===1&&!includeState)) :
+      (teams.length !== 1 || !/^[1-9]\d*$/.test(teams[0]) || !Number.isSafeInteger(Number(teams[0]))))
+    return deny(400, snapshot?'Ogiltigt matchval':'Ett giltigt lag krävs');
+  if(url.searchParams.has('teamId')) return deny(400, 'Ett giltigt lag krävs');
   const token = /^Bearer ([A-Za-z0-9_-]{32,256})$/.exec(request.headers.get('Authorization') || '')?.[1];
   if (!token) return deny(401, 'Personlig inloggning krävs');
   if (typeof listTrustedTeams !== 'function' || typeof readRows !== 'function')
@@ -53,17 +59,29 @@ export async function readPersonallyAuthorizedTeamCollection(request, env, {
     const trustedTeams = await listTrustedTeams();
     stage='membership';
     const mapped = mapTrustedMembershipsToLegacyTeams(actor, trustedTeams);
-    if (!mapped.memberships.some(m => m.team_id === teams[0]) ||
+    // The existing browser collection adapter always resolves NSK Team 18
+    // for season 2026 via the guarded team list. Resolve that same team here
+    // so polling needs no extra team lookup from the browser.
+    let teamId=teams[0], snapshotTeamId;
+    if(snapshot){
+      const teamRows=trustedTeams.filter(t=>
+        t.Namn==='NSK Team 18'&&String(t['Säsong'])==='2026'&&
+        mapped.memberships.some(m=>m.team_id===String(t.id)));
+      if(teamRows.length!==1)return deny(403,'Saknar läsbehörighet');
+      teamId=rowId(teamRows[0]);
+      snapshotTeamId=teamRows[0].id;
+    }
+    if (!mapped.memberships.some(m => m.team_id === teamId) ||
         !mapped.permissions.includes('read'))
       return deny(403, 'Saknar läsbehörighet');
     stage='collection';
     // Fail closed if any referenced table cannot be fully loaded or resolved.
-    if (match[1] === 'spelaretranare') {
+    if (table === 'spelaretranare') {
       const [players, coaches, mappings] = await Promise.all([
         readRows('spelare'), readRows('tranare'), readRows('spelaretranare')
       ]);
       if (![players, coaches, mappings].every(Array.isArray)) throw Error('Incomplete association snapshot');
-      const owned = rows => new Set(rows.filter(row => linkedIds(row.Lag).includes(teams[0])).map(rowId));
+      const owned = rows => new Set(rows.filter(row => linkedIds(row.Lag).includes(teamId)).map(rowId));
       const playerIds = owned(players);
       const coachIds = owned(coaches);
       const results = mappings.filter(row => {
@@ -75,19 +93,21 @@ export async function readPersonallyAuthorizedTeamCollection(request, env, {
         {headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
     }
     // Pool metadata only depends on pool ownership, never on match/shift availability.
-    if (match[1] === 'poolspel') {
+    if (table === 'poolspel') {
       const pools = await readRows('poolspel');
       if (!Array.isArray(pools)) throw Error('Incomplete pool snapshot');
       const results = pools.filter(p => {
         rowId(p);
-        return linkedIds(p.Lag).includes(teams[0]);
+        return linkedIds(p.Lag).includes(teamId);
       });
       return Response.json({ok:true,table:'poolspel',results,count:results.length,next:null,previous:null},
         {headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
     }
     const [pools, configs, lineups, shifts] = await Promise.all([
-      readRows('poolspel'), match[1]!=='bytesschema'?readRows('matchkonfiguration',match[1]==='matchkonfiguration'?scope:{}):[],
-      match[1]==='laguppstallningar'?readRows('laguppstallningar',scope):[], match[1]==='bytesschema'?readRows('bytesschema',scope):[]
+      readRows('poolspel'),
+      table!=='bytesschema'?readRows('matchkonfiguration',snapshot?{pool_id:scope.pool_id}:table==='matchkonfiguration'?scope:{}):[],
+      table==='laguppstallningar'?readRows('laguppstallningar',scope):[],
+      snapshot||table==='bytesschema'?readRows('bytesschema',scope):[]
     ]);
     if (![pools, configs, lineups, shifts].every(Array.isArray))
       throw Error('Incomplete table snapshot');
@@ -96,7 +116,7 @@ export async function readPersonallyAuthorizedTeamCollection(request, env, {
     // match records must belong to the requested team via Lagnummer.
     const poolById = new Map(pools.map(p => [rowId(p), p]));
     const permittedPools = new Set(pools.filter(p =>
-      linkedIds(p.Lag).includes(teams[0])).map(rowId));
+      linkedIds(p.Lag).includes(teamId)).map(rowId));
     const oneLink = value => {
       const links = linkedIds(value);
       return links.length === 1 ? links[0] : null;
@@ -112,9 +132,23 @@ export async function readPersonallyAuthorizedTeamCollection(request, env, {
         return false;
       // The existing shift owner resolver maps single-link pools to that
       // team for all valid Lagnummer values. Shared pools use link order.
-      if (owners.length === 1) return owners[0] === teams[0];
-      return owners.length === count && owners[index - 1] === teams[0];
+      if (owners.length === 1) return owners[0] === teamId;
+      return owners.length === count && owners[index - 1] === teamId;
     };
+    if(snapshot){
+      const poolId=String(scope.pool_id);
+      const pool=permittedPools.has(poolId)?poolById.get(poolId):null;
+      // Defaulted match numbers and duplicate row ordering are preserved by
+      // the same browser normalizer that reads the legacy collection.
+      const poolConfigs=configs.filter(c=>ownsMatch(poolId,c.Lagnummer)&&
+        matchesCollectionMatchScope(c,'matchkonfiguration',{pool_id:scope.pool_id}));
+      const matchShifts=shifts.filter(s=>ownsMatch(poolId,s.Lagnummer)&&
+        matchesCollectionMatchScope(s,'bytesschema',scope));
+      if(pool&&includeState&&typeof readPoolState!=='function')throw Error('Pool state unavailable');
+      const poolState=pool&&includeState?await readPoolState(scope.pool_id):null;
+      return Response.json({ok:true,pool,teamId:snapshotTeamId,configs:poolConfigs,shifts:matchShifts,poolState},
+        {headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+    }
     const configPoolById = new Map(configs.flatMap(c => {
       const poolId = oneLink(c.Poolspel);
       return poolId && ownsMatch(poolId, c.Lagnummer)
@@ -134,18 +168,18 @@ export async function readPersonallyAuthorizedTeamCollection(request, env, {
         const poolId = oneLink(s.Poolspel);
         return poolId !== null && ownsMatch(poolId, s.Lagnummer);
       })
-    }[match[1]];
-    const selected=results.filter(row=>matchesCollectionMatchScope(row,match[1],scope));
+    }[table];
+    const selected=results.filter(row=>matchesCollectionMatchScope(row,table,scope));
     return Response.json({
-      ok: true, table: match[1], results:selected, count:selected.length, next: null, previous: null
+      ok: true, table, results:selected, count:selected.length, next: null, previous: null
     }, { headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
   } catch (error) {
     // Only fixed internal categories; never log rows, tokens or arbitrary error messages.
     const reasons=new Set(['Invalid ownership links','Invalid linked row','Invalid row id',
       'Incomplete table snapshot','Incomplete pool snapshot','Incomplete association snapshot',
-      'Baserow collection unavailable','Collection unavailable','Invalid collection page',
+      'Baserow collection unavailable','Pool state unavailable','Collection unavailable','Invalid collection page',
       'Invalid collection cursor','Collection pagination exceeded','Baserow response exceeds shared read limit']);
-    console.warn(JSON.stringify({event:'scoped_collection_read_failure',table:match[1],stage,
+    console.warn(JSON.stringify({event:'scoped_collection_read_failure',table,stage,
       reason:reasons.has(error?.message)?error.message:'internal_read_failure'}));
     return deny(503, 'Laguppgifter kunde inte verifieras');
   }
