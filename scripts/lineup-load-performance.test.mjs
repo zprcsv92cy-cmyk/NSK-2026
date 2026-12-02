@@ -18,3 +18,20 @@ test('resaving an unchanged shift schedule does not issue a write or fetch its k
  await ctx.run('10','1','1',expected);assert.equal(writes,0);
  await ctx.run('10','1','1',[{...expected[0],time_left:'00:30'}]);assert.equal(writes,1);
 });
+test('Match 1 config fetch starts while fresh pool fetch is pending, and read scope ends before write',async()=>{
+ const calls=[];let releasePool,scoped=false;
+ const pool=new Promise(resolve=>releasePool=resolve);
+ const context={safeInt:(v,d)=>Number(v)||d,DB:{
+  async withReadSnapshot(read){assert.equal(scoped,false);scoped=true;try{return await read();}finally{scoped=false;}},
+  async getPool(){throw Error('fresh pool promise must be reused');},
+  async getPoolTeamMatchConfig(){assert.equal(scoped,true);calls.push('config');return {id:101};},
+  async getLineup(){assert.equal(scoped,true);calls.push('lineup');return [{person_type:'player',person_id:2,sort_order:1}];},
+  async saveShiftSchema(){assert.equal(scoped,false);calls.push('write');}
+ }};
+ vm.runInNewContext(section('  function buildShiftSchedule(', '  // Capture the selected match')+';globalThis.run=regenerateShiftSchemaFor;',context);
+ const pending=context.run('10','1','1',[],pool);
+ assert.deepEqual(calls,['config']);
+ releasePool({players_on_field:1,periods:1,period_time:1,sub_time:60});
+ await pending;
+ assert.deepEqual(calls,['config','lineup','write']);
+});

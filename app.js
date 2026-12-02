@@ -1926,22 +1926,22 @@ window.NSK2App = (() => {
 
   async function regenerateShiftSchemaFor(poolId, lagNo, matchNo, knownShifts, knownPool) {
     if (!knownPool && typeof DB?.getPool !== "function") return [];
-    const [pool,row]=await Promise.all([
-      knownPool ? Promise.resolve(knownPool) : DB.getPool(poolId),
-      typeof DB?.getPoolTeamMatchConfig==='function'?DB.getPoolTeamMatchConfig(poolId,lagNo,matchNo):null
-    ]);
-    let sourceRow = row;
-
-    if (!sourceRow && String(matchNo) !== "1" && typeof DB?.getPoolTeamMatchConfig === "function") {
-      sourceRow = await DB.getPoolTeamMatchConfig(poolId, lagNo, 1);
-    }
-
-    if (!sourceRow?.id) return [];
-
-    let lineup = [];
-    if (typeof DB?.getLineup === "function") {
-      lineup = await DB.getLineup(sourceRow.id);
-    }
+    const readSource=async()=>{
+      const [pool,row]=await Promise.all([
+        knownPool ? Promise.resolve(knownPool).then(pool=>pool??DB.getPool(poolId)) : DB.getPool(poolId),
+        typeof DB?.getPoolTeamMatchConfig==='function'?DB.getPoolTeamMatchConfig(poolId,lagNo,matchNo):null
+      ]);
+      let sourceRow=row;
+      if(!sourceRow&&String(matchNo)!=="1"&&typeof DB?.getPoolTeamMatchConfig==="function"){
+        sourceRow=await DB.getPoolTeamMatchConfig(poolId,lagNo,1);
+      }
+      const lineup=sourceRow?.id&&typeof DB?.getLineup==="function"?await DB.getLineup(sourceRow.id):[];
+      return {pool,sourceRow,lineup};
+    };
+    // These are fresh post-save reads. Share the team lookup only while
+    // reading this source; close the snapshot before any schedule write.
+    const {pool,sourceRow,lineup}=await (DB.withReadSnapshot?DB.withReadSnapshot(readSource):readSource());
+    if(!sourceRow?.id)return [];
 
     // En spelare får bara förekomma en gång i ett byte.
     // Dubbla laguppställningsrader får inte skapa [7, 7, 7].
@@ -2060,7 +2060,8 @@ window.NSK2App = (() => {
       // Match 1 needs pool settings both for shift regeneration and for
       // inheriting the lineup. Reuse the same read instead of fetching twice.
       const firstMatchPool = String(matchNo)==='1'&&!emptyDraft ? DB.getPool(poolId) : null;
-      if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,played,firstMatchPool ? await firstMatchPool : undefined);else if(played.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
+      // Lägg pool- och konfigurationsläsningarna parallellt efter sparningen.
+      if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,played,firstMatchPool);else if(played.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
       lineupSaveFailed=false;
       if(firstMatchPool){
         // Re-read the plan after the shift write to see any new match settings.
@@ -2844,8 +2845,16 @@ window.NSK2App = (() => {
     paintCoachMatchView();
     if (!window.__nskMatchSyncBound) {
       window.__nskMatchSyncBound = true;
-      const refreshMatch = async () => {
+      let lastResumeRefresh = -Infinity;
+      const refreshMatch = async (reason) => {
         if (document.hidden || window.NSKShellActive===false || matchvySaving || matchvyRefreshing || !matchvyCache) return;
+        // A foreground transition can emit both focus and visibility events.
+        // On a fast connection the first request can finish before the second.
+        if (reason === 'resume') {
+          const now = performance.now();
+          if (now - lastResumeRefresh < 250) return;
+          lastResumeRefresh = now;
+        }
         matchvyRefreshing = true;
         try {
           let fresh, currentRow, freshPool;
@@ -2867,12 +2876,23 @@ window.NSK2App = (() => {
           matchCurrentShiftIndex = pending === -1 ? Math.max(0, fresh.length - 1) : pending;
           rememberMatchShift();
           paintCoachMatchView();
-        } catch (err) { console.warn("Kunde inte synkronisera Matchvy", err); }
+        } catch (err) {
+          if (reason === 'resume') lastResumeRefresh = -Infinity;
+          console.warn("Kunde inte synkronisera Matchvy", err);
+        }
         finally { matchvyRefreshing = false; }
       };
+      const resumeMatch = () => void refreshMatch('resume');
+      const resetMatchResume = () => { lastResumeRefresh = -Infinity; };
+      // Keep the five-second polling cadence independent of foreground signals.
       window.setInterval(refreshMatch, 5000);
-      window.addEventListener("focus", refreshMatch);
-      document.addEventListener("visibilitychange", refreshMatch);
+      window.addEventListener("focus", resumeMatch);
+      window.addEventListener("blur", resetMatchResume);
+      window.addEventListener("nsk:page-hide", resetMatchResume);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) resetMatchResume();
+        else resumeMatch();
+      });
     }
     byId('finishWholePool').onclick=async()=>{
       if(matchvyCache?.closed)return;
