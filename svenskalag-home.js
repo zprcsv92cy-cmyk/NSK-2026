@@ -127,6 +127,7 @@
     note.className='small';
     note.textContent='Källa: '+(item.source||'SvenskaLag')+'.';if(item.sourceUrl){const link=document.createElement('a');link.href=item.sourceUrl;link.target='_blank';link.rel='noopener';link.textContent=' Visa spelschemat';note.append(link);}
     if(item.notice){const warning=document.createElement('p');warning.textContent=item.notice;warning.className='small';warning.setAttribute('role','alert');content.append(warning);}
+    const primary=document.createElement('div');primary.className='nsk-pool-actions nsk-calendar-primary';primary.hidden=!!item.calendarHidden;content.append(primary);
     if(matches.length){
      const matchBox=document.createElement('div');matchBox.className='nsk-pool-match-summary';
      const heading=document.createElement('strong');heading.textContent='Matcher';const bar=document.createElement('div');bar.className='nsk-pool-match-heading';bar.append(heading);if(!item.calendarHidden){const edit=document.createElement('button');edit.type='button';edit.className='row-btn nsk-schedule-edit-button';edit.textContent='Redigera';edit.dataset.editCalendarSchedule='1';edit._calendarSchedule={...item,matches};bar.append(edit);}matchBox.append(bar);
@@ -185,7 +186,7 @@
      }catch(error){button.disabled=false;alert(error.message||'Poolspelet kunde inte öppnas.');}
     }
     create.addEventListener('click',()=>openCalendarPool('start',create));
-    create.hidden=!!item.calendarHidden;actions.append(create);
+    create.hidden=!!item.calendarHidden;primary.append(create);
     const secondary=document.createElement('div');secondary.className='nsk-pool-secondary-actions';
     for(const [label,action,cls] of [['Redigera','edit','edit'],['Avsluta','finish','finish']]){
      const button=document.createElement('button');button.type='button';button.className='row-btn nsk-action nsk-action--'+cls;button.textContent=label;button.hidden=!!item.calendarHidden;

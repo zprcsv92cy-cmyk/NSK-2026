@@ -35,7 +35,7 @@ document.write('<script src="../training-groups.js?v='+window.NSK_VERSION+'"><\/
 .training-group h3{padding:12px;margin:0;color:white}
 .training-group ul{padding:6px 12px 12px 28px;margin:0}
 .training-group li{padding:4px 0}.training-player{cursor:grab;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.training-player select{max-width:110px;min-height:36px;font-size:14px}.training-player:active{cursor:grabbing}@media print{.training-player select{display:none!important}}
-@media print {nav,.training-controls,.training-roster,.training-actions,.no-print{display:none!important}body{background:white;color:black}.card{border:0;box-shadow:none}}
+@media print {.training-plan{display:flex;flex-direction:column}.training-staff-summary{order:-1}nav,.training-controls,.training-roster,.training-actions,.no-print{display:none!important}body{background:white;color:black}.card{border:0;box-shadow:none}}
 
 .training-page .training-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}.training-page .training-controls label{min-width:0;font-size:.85rem;color:var(--muted,#b9bdc7)}.training-page .training-controls input,.training-page .training-controls select{box-sizing:border-box;min-width:0;width:100%;min-height:44px;margin-top:6px;font:inherit;color:var(--text,#fff)}.training-page .card{padding:20px}.training-page h2{font-size:1.05rem;margin-bottom:6px}.training-page .training-roster{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.training-page .training-roster label{min-width:0;padding:12px 10px;min-height:48px;box-sizing:border-box;font-size:.9rem;overflow-wrap:anywhere;transition:background .15s,border-color .15s}.training-page .training-roster label:has(input:checked){background:rgba(177,18,38,.18);border-color:#db3551}.training-page input[type=checkbox]{accent-color:#c91735}.training-page .training-count{color:var(--muted,#b9bdc7);font-size:.85rem;font-weight:400;margin:0 0 12px}.training-import{margin-top:20px;border:1px solid var(--line);border-radius:12px}.training-import summary{padding:14px;cursor:pointer;font-weight:600;font-size:.9rem}.training-import-body{padding:0 14px 14px;display:grid;gap:10px}.training-import-body label{font-size:.85rem}.training-import-body textarea,.training-import-body input[type=file]{box-sizing:border-box;width:100%;min-width:0;max-width:100%}.training-import-body textarea{resize:vertical}.training-import-body .training-actions{margin-top:0}.training-save-status{font-size:.8rem;color:var(--muted,#b9bdc7);margin:12px 0}.training-save-status:empty{display:none}.training-page .training-actions button{flex:1;min-height:44px}.training-page .training-import-preview{max-height:220px}.training-page .training-group h3{font-size:1rem}@media(min-width:700px){.training-page .training-controls{grid-template-columns:repeat(4,minmax(0,1fr))}.training-page .training-roster{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:380px){.training-page .card{padding:14px}.training-page .training-roster label{font-size:.85rem;padding:10px 8px;gap:8px}}
 .training-page #trainingDate{width:100%;max-width:155px;min-width:0;min-height:40px;padding:8px;font-size:14px;-webkit-appearance:none;appearance:none;overflow:hidden}.training-page #trainingDate::-webkit-date-and-time-value{min-width:0;text-align:left}.training-page .training-controls{align-items:start}.training-page .training-controls label{overflow:hidden}
@@ -57,25 +57,47 @@ document.write('<script src="../training-groups.js?v='+window.NSK_VERSION+'"><\/
 <div class="home-hero-logo-box"><img class="home-hero-logo" src="../icon-192.png" alt="NSK"></div>
 <div class="home-hero-text"><h1>Träningsplanering</h1><div class="home-hero-sub">Närvaro och tröjfärger</div></div>
 </section>
-<details class="card training-attendance" id="trainingAttendance" open><summary>Närvaro och inställningar</summary>
-<div class="training-controls">
-<label>Träningsdatum<select id="trainingCalendar" disabled><option value="">Hämtar träningar…</option></select><input id="trainingDate" type="date" aria-label="Datum för egen träning" hidden></label>
-<label>Hall<select id="trainingHall"><option value="">Välj hall</option><option value="Lilla Hallen">Lilla Hallen</option><option value="Stora hallen">Stora hallen</option></select></label>
-<label>Antal målvakter<select id="trainingGoalieCount"><option value="0">0 målvakter</option><option value="1">1 målvakt</option><option value="2">2 målvakter</option></select></label>
-<label>Antal tröjfärger<select id="trainingShirtColorCount"><option value="2">2 – röd och vit</option><option value="3" selected>3 – röd, vit och svart</option><option value="4">4 – röd, vit, svart och grön</option><option value="5">5 – röd, vit, svart, grön och gul</option><option value="6">6 – röd, vit, svart, grön, gul och blå</option></select></label>
+<div id="trainingPageContent" class="training-plan">
+<section class="card training-overview no-print" aria-label="Överblick över träningen">
+  <h2>Vald träning</h2>
+  <div class="training-controls training-session-fields">
+    <label>Träningsdatum<select id="trainingCalendar" disabled><option value="">Hämtar träningar…</option></select><input id="trainingDate" type="date" aria-label="Datum för egen träning" hidden></label>
+    <label>Hall<select id="trainingHall"><option value="">Välj hall</option><option value="Lilla Hallen">Lilla Hallen</option><option value="Stora hallen">Stora hallen</option></select></label>
+  </div>
+  <p class="training-count" id="trainingPersonCount" role="status" aria-live="polite">Närvaron hämtas…</p>
+  <p class="training-count" id="trainingGoalieCountSummary" hidden></p>
+  <p id="trainingStatus" class="training-save-status" role="status" aria-live="polite">Hämtar…</p>
+</section>
+<details class="card training-attendance" id="trainingAttendance" open>
+  <summary><span class="nsk-step" aria-hidden="true">1</span> Närvaro</summary>
+  <details class="training-import no-print"><summary>Importera från SvenskaLag</summary><div class="training-import-body"><label class="training-file-label" for="trainingImportImages">Välj skärmbild</label><input id="trainingImportImages" type="file" accept="image/*" aria-label="Välj skärmbild"><label for="trainingImportText">Klistra in namn</label><textarea id="trainingImportText" rows="4" placeholder="Ett namn per rad"></textarea><div class="training-actions"><button type="button" id="trainingImportRead">Läs in</button><button type="button" id="trainingImportApply" disabled>Importera</button></div><p id="trainingImportStatus" role="status" aria-live="polite"></p></div></details>
+  <h2>Spelare</h2><p class="training-count" id="trainingCount">0 anmälda</p>
+  <div class="training-roster" id="trainingRoster"></div>
+  <h2>Tränare</h2><p class="training-count" id="trainingCoachCount">0 tränare</p>
+  <div class="training-roster" id="trainingCoachRoster"></div>
+  <h2>Materialförvaltare</h2><p class="training-count" id="trainingEquipmentCount">0 valda</p>
+  <div class="training-roster" id="trainingEquipmentRoster"></div>
+</details>
+<section class="card training-step-card" aria-labelledby="trainingGoalieHeading">
+  <h2 id="trainingGoalieHeading"><span class="nsk-step no-print" aria-hidden="true">2</span> Målvakter</h2>
+  <div class="training-controls"><label>Antal målvakter<select id="trainingGoalieCount"><option value="0">0 målvakter</option><option value="1">1 målvakt</option><option value="2">2 målvakter</option></select></label></div>
+  <p class="small no-print">Namn är valfria och kan väljas senare. Antalet sparas separat.</p>
+  <div class="training-controls" id="trainingGoalies"></div>
+  <p id="trainingGoalieSummary">Inga målvakter valda</p>
+</section>
+<section class="card training-step-card" aria-labelledby="trainingColorsHeading">
+  <h2 id="trainingColorsHeading"><span class="nsk-step no-print" aria-hidden="true">3</span> Tröjfärger</h2>
+  <div class="training-controls"><label>Antal tröjfärger<select id="trainingShirtColorCount"><option value="2">2 – röd och vit</option><option value="3" selected>3 – röd, vit och svart</option><option value="4">4 – röd, vit, svart och grön</option><option value="5">5 – röd, vit, svart, grön och gul</option><option value="6">6 – röd, vit, svart, grön, gul och blå</option></select></label></div>
+  <p class="small no-print">Fördela tröjfärger jämnar ut grupperna. Flytta spelare med färgvalet vid namnet eller dra dem mellan grupperna. Ändringar sparas automatiskt.</p>
+  <div class="training-actions no-print"><button type="button" id="trainingSaveColors" class="nsk-action nsk-action--primary">Spara tröjfärger</button><button type="button" id="trainingGroupButton" class="nsk-action nsk-action--neutral">Fördela tröjfärger</button></div>
+  <p id="trainingColorStatus" class="training-save-status no-print" role="status" aria-live="polite"></p>
+  <div class="training-groups" id="trainingGroups"></div>
+</section>
+<section class="card training-staff-summary" aria-label="Ledare och utskrift">
+  <h2>Tränare</h2><div id="trainingCoachSummary">Inga tränare markerade</div>
+  <h2>Materialförvaltare</h2><div id="trainingEquipmentSummary">Inga materialförvaltare markerade</div>
+  <div class="training-actions no-print"><button type="button" id="trainingPrintButton" class="nsk-action nsk-action--neutral">Skriv ut</button></div>
+</section>
 </div>
-<details class="training-import no-print"><summary>Importera från SvenskaLag</summary><div class="training-import-body"><label class="training-file-label" for="trainingImportImages">Välj skärmbild</label><input id="trainingImportImages" type="file" accept="image/*" aria-label="Välj skärmbild"><label for="trainingImportText">Klistra in namn</label><textarea id="trainingImportText" rows="4" placeholder="Ett namn per rad"></textarea><div class="training-actions"><button type="button" id="trainingImportRead">Läs in</button><button type="button" id="trainingImportApply" disabled>Importera</button></div><p id="trainingImportStatus" role="status" aria-live="polite"></p></div></details><p id="trainingStatus" class="training-save-status" role="status" aria-live="polite">Hämtar…</p>
-<h2>Spelare</h2><p class="training-count" id="trainingCount">0 anmälda</p>
-<div class="training-roster" id="trainingRoster"></div>
-<h2 style="margin-top:18px">Tränare</h2>
-<p class="training-count" id="trainingCoachCount">0 tränare</p>
-<div class="training-roster" id="trainingCoachRoster"></div>
-<h2 style="margin-top:18px">Materialförvaltare</h2><p class="training-count" id="trainingEquipmentCount">0 valda</p><div class="training-roster" id="trainingEquipmentRoster"></div><p class="training-count" id="trainingPersonCount" role="status" aria-live="polite"></p>
-<h2 style="margin-top:18px">Målvakter</h2><p class="small">Namn är valfria och kan väljas senare. Antalet sparas separat.</p>
-<div class="training-controls" id="trainingGoalies"></div>
-
-
-</details><div class="training-actions"><button type="button" id="trainingGroupButton">Fördela tröjfärger</button><button type="button" id="trainingPrintButton">Skriv ut</button></div>
-<section class="card"><h2>Tränare</h2><div id="trainingCoachSummary">Inga tränare markerade</div><h2 style="margin-top:18px">Materialförvaltare</h2><div id="trainingEquipmentSummary">Inga materialförvaltare markerade</div><h2 style="margin-top:18px">Målvakter</h2><div id="trainingGoalieSummary">Inga målvakter valda</div><h2 style="margin-top:18px">Tröjfärger</h2><p class="small no-print">Fördela tröjfärger jämnar ut grupperna. Du kan flytta spelare med färgvalet vid namnet eller dra dem mellan grupperna. Ändringar sparas automatiskt.</p><div class="training-actions no-print"><button type="button" id="trainingSaveColors">Spara tröjfärger</button></div><p id="trainingColorStatus" class="training-save-status no-print" role="status" aria-live="polite"></p><div class="training-groups" id="trainingGroups"></div></section>
 </div>
 </body></html>
