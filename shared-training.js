@@ -2,6 +2,26 @@
 (() => {
   const mergeRoot=typeof document!=='undefined'&&document.currentScript?.src?new URL('./',document.currentScript.src):null;
   const concurrency=()=>import(new URL('concurrency-merge.mjs?v='+encodeURIComponent(window.NSK_VERSION||'1'),mergeRoot));
+  let imageOcrLoad;
+  function loadImageOcr(version){
+    if(window.Tesseract?.createWorker)return Promise.resolve(true);
+    if(imageOcrLoad)return imageOcrLoad;
+    let script;
+    const pending=new Promise(resolve=>{
+      script=document.createElement('script');
+      script.src='https://cdn.jsdelivr.net/npm/tesseract.js@'+version+'/dist/tesseract.min.js';
+      script.onload=()=>resolve(Boolean(window.Tesseract?.createWorker));
+      script.onerror=()=>resolve(false);
+      document.head.appendChild(script);
+    });
+    imageOcrLoad=pending.then(loaded=>{
+      imageOcrLoad=null;
+      script.onload=script.onerror=null;
+      if(!loaded)script.remove();
+      return loaded;
+    });
+    return imageOcrLoad;
+  }
   const base=()=>String(window.APP_CONFIG?.API_URL||'https://nsk-api.peter-hasselberg.workers.dev').replace(/\/$/,'');
   async function fetchJson(url,options){
     try{
@@ -179,6 +199,6 @@
     }));
     return halls.size===1?[...halls][0]:'';
   }
-  window.SharedTraining={listLeaders,listWithTeam,snapshotSession:async data=>(await concurrency()).trainingSnapshot(data),mergeDraft:async(base,desired,current)=>(await concurrency()).mergeTraining(base,desired,current,true),listEquipment,upcomingDates,calendarTrainings,calendarHall,list:()=>request(),get:date=>request(date),save:(date,data)=>request(date,data),remove,
+  window.SharedTraining={loadImageOcr,listLeaders,listWithTeam,snapshotSession:async data=>(await concurrency()).trainingSnapshot(data),mergeDraft:async(base,desired,current)=>(await concurrency()).mergeTraining(base,desired,current,true),listEquipment,upcomingDates,calendarTrainings,calendarHall,list:()=>request(),get:date=>request(date),save:(date,data)=>request(date,data),remove,
     listPlayers:()=>roster('spelare'),listCoaches:()=>roster('tranare')};
 })();
