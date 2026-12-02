@@ -2792,17 +2792,19 @@ window.NSK2App = (() => {
     return DB.withReadSnapshot?DB.withReadSnapshot(()=>renderCoachMatchData(poolId, lagNo, matchNo)):renderCoachMatchData(poolId, lagNo, matchNo);
   }
   async function renderCoachMatchData(poolId, lagNo, matchNo) {
-    const [rows, players, rowCurrent, configs, coachNames] = await Promise.all([
+    const [rows, players, rowCurrent, configs, coachNames, pool] = await Promise.all([
       DB.listShiftSchema(poolId, lagNo, matchNo),
       getPlayersCached(),
       DB.getPoolTeamMatchConfig(poolId, lagNo, matchNo),
-      DB.listPoolMatchPlan?DB.listPoolMatchPlan(poolId):DB.listPoolTeamMatchConfigs(poolId),getCoachNamesForLag(poolId,lagNo,matchNo)
+      DB.listPoolMatchPlan?DB.listPoolMatchPlan(poolId):DB.listPoolTeamMatchConfigs(poolId),
+      getCoachNamesForLag(poolId,lagNo,matchNo),
+      DB.getPool?DB.getPool(poolId):null
     ]);
     const row = rowCurrent;
     const playerMap = {};
     players.forEach((p) => { playerMap[String(p.id)] = p.full_name; });
     matchvyCache = { rows, playerMap, row, poolId, lagNo, matchNo, configs, coachNames };
-    if(DB.getPool){const pool=await DB.getPool(poolId);matchvyCache.closed=pool?.active===false;setText("poolFlowContext",`${pool?.place||pool?.title||"Poolspel"} · ${pool?.pool_date||""} · Lag ${lagNo} · Match ${matchNo}`);}
+    if(DB.getPool){matchvyCache.closed=pool?.active===false;setText("poolFlowContext",`${pool?.place||pool?.title||"Poolspel"} · ${pool?.pool_date||""} · Lag ${lagNo} · Match ${matchNo}`);}
     paintCoachMatchView();
   }
 

@@ -444,6 +444,7 @@
     const texts=[];
     let cropped=false;
     const prepare=text=>cropped?croppedAttendanceText(text):text;
+    if(!window.Tesseract?.createWorker)await window.SharedTraining?.loadImageOcr('5.1.1');
     if(window.Tesseract?.createWorker){
       // OCR runs locally in a Web Worker; do not send children's images to an OCR API.
       const worker=await window.Tesseract.createWorker('swe');

@@ -560,10 +560,11 @@
       const file=input.files?.[0];
       if(!file){status.textContent='Välj en kalenderbild först.';return;}
       if(!currentContext){status.textContent='Träningarna måste hämtas först. Försök ladda om startsidan.';input.value='';return;}
+      status.textContent='Tolkar kalenderbilden…';
+      if(!window.Tesseract?.createWorker)await window.SharedTraining?.loadImageOcr('6.0.1');
       if(!window.Tesseract?.createWorker){status.textContent='Bildtolkningen kunde inte startas.';input.value='';return;}
       let worker;
       try{
-        status.textContent='Tolkar kalenderbilden…';
         worker=await window.Tesseract.createWorker('swe');
         // Process long SvenskaLag screenshots in enlarged day-sized sections.
         // Canvas crops stay in memory and are never uploaded or persisted.
