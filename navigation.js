@@ -193,7 +193,8 @@
     // sizing; fixed inner bodies can be clipped a second time by iOS.
     if(window.NSKShellHost)return;
     const nativeForm=document.documentElement.dataset?.nskNativeForm==='true';
-    let frame=0;
+    let frame=0,lastChatDoc=null;
+    const idleHeightByWidth=new Map();
     const sync=()=>{
       frame=0;
       const viewport=window.visualViewport;
@@ -203,14 +204,25 @@
       ).matches;
       const mobile=window.innerWidth<=760||shortTouchShell,editing=editingViewport();
       // Inner iframe viewports do not report the outer keyboard dimensions.
+      const chatFrame=document.querySelector?.('iframe.shell-view[data-active="true"][src*="/chatt/"]');
+      const chatDoc=chatFrame?.contentDocument||(document.body?.classList.contains('team-chat-page')?document:null);
+      const width=window.innerWidth,shown=viewport?.height??window.innerHeight;
+      if(mobile&&unzoomed&&!editing)idleHeightByWidth.set(width,shown);
+      // Some mobile browsers resize both viewports for the keyboard.
+      const chatResize=!!chatDoc&&(idleHeightByWidth.get(width)??shown)-shown>120;
       const keyboard=mobile&&editing&&unzoomed&&window.parent===window&&
-        !!viewport&&window.innerHeight-viewport.height>120;
+        ((!!viewport&&window.innerHeight-shown>120)||chatResize);
       document.documentElement.classList.toggle('nsk-keyboard-open',keyboard);
+      const compact=!!chatDoc&&keyboard;
+      document.documentElement.classList.toggle('nsk-chat-keyboard',compact);
+      if(lastChatDoc&&lastChatDoc!==chatDoc&&lastChatDoc!==document)lastChatDoc.documentElement.classList.remove('nsk-chat-keyboard');
+      if(chatDoc&&chatDoc!==document)chatDoc.documentElement.classList.toggle('nsk-chat-keyboard',compact);
+      lastChatDoc=chatDoc;
       // The native Users form lets the browser pan its fields. Do not lift
       // its fixed menu into the keyboard viewport; CSS hides it while typing.
       if(nativeForm)return;
-      const values={'--nsk-app-height':Math.round(keyboard?viewport.height:window.innerHeight)+'px',
-        '--nsk-app-top':Math.round(keyboard?viewport.offsetTop:0)+'px'};
+      const values={'--nsk-app-height':Math.round(keyboard?shown:window.innerHeight)+'px',
+        '--nsk-app-top':Math.round(keyboard?viewport?.offsetTop||0:0)+'px'};
       for(const [name,value] of Object.entries(values)){
         if(document.documentElement.style.getPropertyValue(name)!==value)document.documentElement.style.setProperty(name,value);
       }
@@ -221,6 +233,7 @@
     };
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(sync);};
     for(const event of ['resize','orientationchange','pageshow','scroll','focus'])window.addEventListener(event,schedule,{passive:true});
+    window.addEventListener('nsk:chat-viewport',schedule);
     window.visualViewport?.addEventListener('resize',schedule,{passive:true});
     window.visualViewport?.addEventListener('scroll',schedule,{passive:true});
     for(const event of ['focusin','focusout'])document.addEventListener(event,()=>{schedule();setTimeout(schedule,150);setTimeout(schedule,500);});
@@ -287,7 +300,7 @@
     document.body.append(bottom);currentPage=active;menuState=cachedMenu();paintMenu();mountMenuEditor();void syncMenu();bindMobileViewport();bindChatPoll();decorateIcons();
 
   }
-  function select(active){currentPage=active;paintMenu();document.querySelectorAll('nav.mainmenu a,.arena-bottom a').forEach(link=>{const selected=link.getAttribute('href')==='../'+active+'/';link.classList.toggle('active',selected);if(selected)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});document.querySelector('.arena-more>summary')?.classList.toggle('active',!!document.querySelector('.arena-more-menu a.active'));}
+  function select(active){currentPage=active;window.dispatchEvent(new Event('nsk:chat-viewport'));paintMenu();document.querySelectorAll('nav.mainmenu a,.arena-bottom a').forEach(link=>{const selected=link.getAttribute('href')==='../'+active+'/';link.classList.toggle('active',selected);if(selected)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});document.querySelector('.arena-more>summary')?.classList.toggle('active',!!document.querySelector('.arena-more-menu a.active'));}
   window.NSKNavigation={select,refresh:render};
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render);
   else render();

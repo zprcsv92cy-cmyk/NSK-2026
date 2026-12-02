@@ -10,7 +10,7 @@ test('Lagchatt renders safe text, shares a selected PDF and uses separate camera
  const w=dom.window;t.after(()=>w.close());
  await new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));
  const $=id=>w.document.getElementById(id);
- const sent=[],own={id:1};
+ const sent=[],own={id:1};let finishSend;
  w.Auth={init:async()=>({}),getToken:()=> 'synthetic',activeTeam:()=> 'NSK Team 18',getSession:()=>({user:own})};
  w.APP_CONFIG={AUTH_URL:'https://auth.invalid'};
  w.setInterval=()=>0;
@@ -19,7 +19,8 @@ test('Lagchatt renders safe text, shares a selected PDF and uses separate camera
   assert.equal(new URL(url).pathname,'/api/auth/team-chat');
   if(options.method==='POST'){
    const data=JSON.parse(options.body);sent.push(data);
-   return Response.json({ok:true,message:{...row,id:2,mine:true,text:data.text,attachment:{name:data.attachment.name,kind:data.attachment.kind}}});
+   if(data.text)await new Promise(resolve=>{finishSend=resolve;});
+   return Response.json({ok:true,message:{...row,id:sent.length+1,mine:true,text:data.text,...(data.attachment?{attachment:{name:data.attachment.name,kind:data.attachment.kind}}:{})}});
   }
   return Response.json({ok:true,has_older:false,messages:[row]});
  };
@@ -49,5 +50,16 @@ test('Lagchatt renders safe text, shares a selected PDF and uses separate camera
  assert.deepEqual(resized,[1500,750]);
  $('chatSend').click();await until(()=>sent.length===2&&!$('chatSend').disabled||sent.length===2&&$('chatAttachmentPreview').hidden);
  assert.equal(sent[1].attachment.kind,'image');assert.equal(sent[1].attachment.name,'Bild.jpg');
+ $('chatText').focus();$('chatText').value='Första meddelandet';
+ $('chatText').dispatchEvent(new w.Event('input'));
+ $('chatSend').click();await until(()=>!!finishSend);
+ assert.equal($('chatText').disabled,false);
+ assert.equal(w.document.activeElement,$('chatText'));
+ assert.equal($('chatSend').getAttribute('aria-busy'),'true');
+ $('chatText').value='Nästa utkast';$('chatText').dispatchEvent(new w.Event('input'));
+ finishSend();await until(()=>$('chatSend').getAttribute('aria-busy')==='false');
+ assert.equal($('chatText').value,'Nästa utkast');
+ assert.equal(w.document.activeElement,$('chatText'));
+ assert.equal(sent[2].text,'Första meddelandet');
 
 });
