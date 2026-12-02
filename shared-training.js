@@ -22,6 +22,12 @@
     });
     return imageOcrLoad;
   }
+  function warmImageOcr(version,images,{single=false}={}){
+    // Only fetch the library: do not read, upload or process the selected image.
+    const count=Array.from(images||[]).filter(file=>
+      file.type.startsWith('image/')||(!file.type&&/\.(png|jpe?g|webp|heic|heif)$/i.test(file.name))).length;
+    if(count&&(!single||count===1))void loadImageOcr(version).catch(()=>{});
+  }
   const base=()=>String(window.APP_CONFIG?.API_URL||'https://nsk-api.peter-hasselberg.workers.dev').replace(/\/$/,'');
   async function fetchJson(url,options){
     try{
@@ -199,6 +205,6 @@
     }));
     return halls.size===1?[...halls][0]:'';
   }
-  window.SharedTraining={loadImageOcr,listLeaders,listWithTeam,snapshotSession:async data=>(await concurrency()).trainingSnapshot(data),mergeDraft:async(base,desired,current)=>(await concurrency()).mergeTraining(base,desired,current,true),listEquipment,upcomingDates,calendarTrainings,calendarHall,list:()=>request(),get:date=>request(date),save:(date,data)=>request(date,data),remove,
+  window.SharedTraining={loadImageOcr,warmImageOcr,listLeaders,listWithTeam,snapshotSession:async data=>(await concurrency()).trainingSnapshot(data),mergeDraft:async(base,desired,current)=>(await concurrency()).mergeTraining(base,desired,current,true),listEquipment,upcomingDates,calendarTrainings,calendarHall,list:()=>request(),get:date=>request(date),save:(date,data)=>request(date,data),remove,
     listPlayers:()=>roster('spelare'),listCoaches:()=>roster('tranare')};
 })();

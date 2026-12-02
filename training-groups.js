@@ -549,6 +549,7 @@
       importCropped=false;
     }
     $('trainingImportImages').addEventListener('change',resetImport);
+    $('trainingImportImages').addEventListener('change',()=>window.SharedTraining?.warmImageOcr?.('5.1.1',$('trainingImportImages').files,{single:true}));
     $('trainingImportText').addEventListener('input',resetImport);
     $('trainingCalendar').addEventListener('change',resetImport);
     $('trainingDate').addEventListener('change',resetImport);

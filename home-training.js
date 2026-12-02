@@ -554,6 +554,7 @@
       await showCandidates({month:feedMonth.value,items:feedItems.filter(item=>item.date.startsWith(feedMonth.value+'-')),valid:true});
     });
     open.addEventListener('click',()=>{panel.hidden=!panel.hidden;if(!panel.hidden)feedRead.click();});
+    input.addEventListener('change',()=>window.SharedTraining?.warmImageOcr?.('6.0.1',input.files,{single:true}));
     document.getElementById('trainingCalendarRead').addEventListener('click',async()=>{
       matchList.replaceChildren();
       confirm.disabled=true;review.replaceChildren();candidates=[];importMonth=null;

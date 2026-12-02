@@ -200,6 +200,7 @@
   importStatus.textContent='';
  }
  importImages.addEventListener('change',clearImportReview);
+ importImages.addEventListener('change',()=>window.SharedTraining?.warmImageOcr?.('5.1.1',importImages.files));
  importText.addEventListener('input',clearImportReview);
  open.addEventListener('click',clearImportReview);
  importRead.addEventListener('click',async()=>{

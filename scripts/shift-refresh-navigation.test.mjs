@@ -7,7 +7,7 @@ function fixture(){
  const pending=[];let reads=0;
  const context={shiftLoadsInFlight:0,shiftRefreshBusy:false,shiftToggleSaving:false,document:{hidden:false},window:{NSKShellActive:true},byId:()=>({}),DB:{listShiftSchema:async()=>{reads++;throw Error('unexpected timer read');}},renderShiftSchemaData:()=>new Promise((resolve,reject)=>pending.push({resolve,reject}))};
  const refresh=source.slice(source.indexOf('  async function refreshShiftDoneMarks()'),source.indexOf('  if (!window.__nskShiftSyncBound)'));
- const render=source.slice(source.indexOf('  async function renderShiftSchema()'),source.indexOf('  async function renderShiftSchemaData()'));
+ const render=source.slice(source.indexOf('  async function renderShiftSchema('),source.indexOf('  async function readShiftView('));
  vm.runInNewContext(refresh+render+'this.render=renderShiftSchema;this.refresh=refreshShiftDoneMarks;',context);
  return {context,pending,reads:()=>reads};
 }

@@ -1189,9 +1189,9 @@ var worker_default = { async fetch(req, env) {
   // Opt-in collection authorization. An Authorization header always routes to
   // the guarded path, preventing credential-bearing requests from falling back
   // to the unscoped legacy collection API.
-  if (req.method === "GET" &&
+  if (url.pathname === "/api/match-view-snapshot" || (req.method === "GET" &&
       /^\/api\/(?:poolspel|matchkonfiguration|laguppstallningar|bytesschema|spelaretranare)$/.test(url.pathname) &&
-      (env.NSK_REQUIRE_SCOPED_COLLECTION_READS !== "false" || req.headers.has("Authorization"))) {
+      (env.NSK_REQUIRE_SCOPED_COLLECTION_READS !== "false" || req.headers.has("Authorization")))) {
     const tableIds = resolveBaserowTables(env);
     const readRows = async (table,scope={}) => {
       if (!Object.hasOwn(tableIds, table) || !env.BASEROW_TOKEN)
@@ -1221,7 +1221,13 @@ var worker_default = { async fetch(req, env) {
     };
     const scoped = await readPersonallyAuthorizedTeamCollection(req, env, {
       readRows,
-      listTrustedTeams: () => readRows("lag")
+      listTrustedTeams: () => readRows("lag"),
+      readPoolState: async poolId => {
+        if (env.NSK_ENABLE_SHARED_TRAINING !== "true" || !env.AUTH_DB) throw Error("Pool state unavailable");
+        const row=await env.AUTH_DB.prepare("SELECT event_json FROM svenskalag_calendar_events WHERE team_id=? AND event_key=?")
+          .bind("NSK Team 18","nsk-pool-state:"+poolId).first();
+        return row?JSON.parse(row.event_json):null;
+      }
     });
     const headers = new Headers(scoped.headers);
     for (const [name, value] of Object.entries(cors)) headers.set(name, value);
