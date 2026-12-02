@@ -2758,6 +2758,36 @@ window.NSK2App = (() => {
   let matchvyCache = null;
   let matchvySaving = false;
   let matchvyRefreshing = false;
+  let matchvyWriteVersion = 0;
+  let matchvyUnconfirmed = null;
+
+  async function readCoachMatchSnapshot(poolId, lagNo, matchNo) {
+    if(DB.getMatchViewSnapshot)return DB.getMatchViewSnapshot(poolId,lagNo,matchNo,{timeoutMs:10000});
+    const [shifts,config,pool]=await Promise.all([
+      DB.listShiftSchema(poolId,lagNo,matchNo),DB.getPoolTeamMatchConfig(poolId,lagNo,matchNo),DB.getPool?DB.getPool(poolId):null
+    ]);
+    return {shifts,config,pool};
+  }
+
+  function applyCoachMatchSnapshot(data, {shifts,config,pool}) {
+    data.rows=shifts;
+    data.closed=pool?.active===false;
+    if(config)data.row=config;
+    if(matchvyUnconfirmed?.data===data){
+      const target=matchvyUnconfirmed;
+      const row=shifts.find(r=>Number(r.shift_no)===Number(target.shiftNo)&&
+        (target.id==null||String(r.id)===String(target.id)));
+      matchvyUnconfirmed=null;
+      setText('appError','');
+      setText('matchSaveStatus',target.token!==window.Auth?.getToken?.()?'':!row?'Bytet finns inte i det aktuella schemat.':
+        row.done===target.done?'Byte '+target.shiftNo+' bekräftat.':
+        'Den senaste statusen visar att ändringen för byte '+target.shiftNo+' inte är sparad. Du kan försöka igen.');
+    }
+    const pending=shifts.findIndex(r=>!r.done);
+    matchCurrentShiftIndex=pending===-1?Math.max(0,shifts.length-1):pending;
+    rememberMatchShift();
+    paintCoachMatchView();
+  }
 
   function paintCoachMatchView() {
     const data = matchvyCache;
@@ -2779,8 +2809,9 @@ window.NSK2App = (() => {
     const next = rows[matchCurrentShiftIndex + 1] || null;
     const totalShifts = rows.length;
     const finished=rows.every(shift=>shift.done);
-    if(byId("prevShiftBtn"))byId("prevShiftBtn").disabled=!!data.closed;
-    if(byId("nextShiftBtn"))byId("nextShiftBtn").disabled=!!data.closed;
+    const blocked=!!data.closed||matchvySaving||!!matchvyUnconfirmed;
+    if(byId("prevShiftBtn"))byId("prevShiftBtn").disabled=blocked;
+    if(byId("nextShiftBtn"))byId("nextShiftBtn").disabled=blocked;
     if(byId("finishWholePool"))byId("finishWholePool").hidden=!!data.closed;
     const last=!next;
     byId('nextShiftMeta').hidden=last||finished;
@@ -2865,26 +2896,11 @@ window.NSK2App = (() => {
           lastResumeRefresh = now;
         }
         matchvyRefreshing = true;
+        const data=matchvyCache,version=matchvyWriteVersion,token=window.Auth?.getToken?.();
         try {
-          let fresh, currentRow, freshPool;
-          if(DB.getMatchViewSnapshot){
-            ({shifts:fresh,config:currentRow,pool:freshPool}=await DB.getMatchViewSnapshot(poolId,lagNo,matchNo));
-          }else{
-            [fresh,currentRow,freshPool]=await Promise.all([
-              DB.listShiftSchema(poolId,lagNo,matchNo),
-              DB.getPoolTeamMatchConfig(poolId,lagNo,matchNo),
-              DB.getPool(poolId)
-            ]);
-          }
-          if (!matchvyCache || matchvySaving || matchvyCache.poolId !== poolId ||
-              matchvyCache.lagNo !== lagNo || matchvyCache.matchNo !== matchNo) return;
-          matchvyCache.rows = fresh;
-          matchvyCache.closed=freshPool?.active===false;
-          if (currentRow) matchvyCache.row = currentRow;
-          const pending = fresh.findIndex(r => !r.done);
-          matchCurrentShiftIndex = pending === -1 ? Math.max(0, fresh.length - 1) : pending;
-          rememberMatchShift();
-          paintCoachMatchView();
+          const snapshot=await readCoachMatchSnapshot(poolId,lagNo,matchNo);
+          if (matchvyCache!==data||matchvySaving||version!==matchvyWriteVersion||token!==window.Auth?.getToken?.())return;
+          applyCoachMatchSnapshot(data,snapshot);
         } catch (err) {
           if (reason === 'resume') lastResumeRefresh = -Infinity;
           console.warn("Kunde inte synkronisera Matchvy", err);
@@ -2905,8 +2921,8 @@ window.NSK2App = (() => {
     }
     byId('finishWholePool').onclick=async()=>{
       if(matchvyCache?.closed)return;
-      if(matchvySaving){
-        setText('appError','Ett byte håller fortfarande på att sparas. Försök avsluta poolspelet igen när sparningen är klar.');
+      if(matchvySaving||matchvyUnconfirmed){
+        setText('appError','Ett byte håller fortfarande på att sparas eller kontrolleras. Försök avsluta poolspelet igen när det är klart.');
         return;
       }
       const button=byId('finishWholePool');button.disabled=true;
@@ -2923,68 +2939,61 @@ window.NSK2App = (() => {
     const prevBtn = byId("prevShiftBtn");
     const nextBtn = byId("nextShiftBtn");
 
-    if (prevBtn && !prevBtn.dataset.boundMatchvy) {
-      prevBtn.dataset.boundMatchvy = "1";
-      prevBtn.addEventListener("click", async () => {
-        if (matchvySaving || matchvyCache?.closed || !matchvyCache?.rows.length || matchCurrentShiftIndex === 0) return;
-        const oldIndex = matchCurrentShiftIndex;
-        const previousIndex = oldIndex - 1;
-        matchvySaving = true;
-        prevBtn.disabled = true;
-        if (nextBtn) nextBtn.disabled = true;
-        setText("appError", "");
-        try {
-          // Föregående byte innebär att detta byte inte längre är genomfört.
-          await DB.setShiftDone(poolId, lagNo, matchNo, matchvyCache.rows[previousIndex].shift_no, false, matchvyCache.rows[previousIndex].id);
-          matchvyCache.rows[previousIndex].done = false;
-          matchCurrentShiftIndex = previousIndex;
-          rememberMatchShift();
-          paintCoachMatchView();
-        } catch (err) {
-          setText("appError", `Kunde inte ångra bytet: ${err?.message || String(err)}`);
-        } finally {
-          matchvySaving = false;
-          prevBtn.disabled = false;
-          if (nextBtn) nextBtn.disabled = false;
-        }
-      });
-    }
-
-    if (nextBtn && !nextBtn.dataset.boundMatchvy) {
-      nextBtn.dataset.boundMatchvy = "1";
-      nextBtn.addEventListener("click", async () => {
-        if (matchvySaving || matchvyCache?.closed || !matchvyCache?.rows.length) return;
-        if (matchCurrentShiftIndex >= matchvyCache.rows.length - 1) {
-          if(!confirm(`Avsluta match ${matchNo} för Lag ${lagNo}?`))return;
-          matchvySaving=true;nextBtn.disabled=true;
-          try{await DB.setShiftDone(poolId,lagNo,matchNo,matchvyCache.rows.at(-1).shift_no,true,matchvyCache.rows.at(-1).id);matchvyCache.rows.at(-1).done=true;paintCoachMatchView();}
-          catch(error){setText('appError',error.message||'Matchen kunde inte avslutas.');}
-          finally{matchvySaving=false;nextBtn.disabled=false;}
+    async function saveCoachShift(targetIndex, done, confirmedIndex) {
+      if(matchvySaving||matchvyUnconfirmed||matchvyCache?.closed)return;
+      const data=matchvyCache, row=data?.rows[targetIndex];
+      if(!row)return;
+      const token=window.Auth?.getToken?.(), current=()=>matchvyCache===data&&window.Auth?.getToken?.()===token;
+      matchvySaving=true;matchvyWriteVersion++;
+      setText('appError','');
+      setText('matchSaveStatus','Sparar byte '+row.shift_no+'…');
+      paintCoachMatchView();
+      try{
+        await DB.setShiftDone(poolId,lagNo,matchNo,row.shift_no,done,row.id,{timeoutMs:15000});
+        if(!current())return;
+        row.done=done;
+        matchCurrentShiftIndex=confirmedIndex;
+        rememberMatchShift();
+        setText('matchSaveStatus','');
+      }catch(error){
+        if(!current())return;
+        const status=Number(error?.status);
+        const unknown=!status||status===408||status>=500||(status>=200&&status<300);
+        if(!unknown){
+          setText('matchSaveStatus','');
+          setText('appError','Kunde inte spara bytet: '+(error?.message||String(error)));
           return;
         }
-
-        const previousIndex = matchCurrentShiftIndex;
-        const currentShiftNo = matchvyCache.rows[previousIndex].shift_no;
-        matchvySaving = true;
-        nextBtn.disabled = true;
-        if (prevBtn) prevBtn.disabled = true;
-        matchCurrentShiftIndex = previousIndex + 1;
-        rememberMatchShift();
-        paintCoachMatchView(); // Visa nästa byte direkt, före nätverksanropet.
-        setText("appError", "");
-        try {
-          await DB.setShiftDone(poolId, lagNo, matchNo, currentShiftNo, true, matchvyCache.rows.find(r=>Number(r.shift_no)===Number(currentShiftNo))?.id);
-          matchvyCache.rows[previousIndex].done = true;
-        } catch (err) {
-          matchCurrentShiftIndex = previousIndex; // Återställ om sparningen misslyckas.
-          rememberMatchShift();
-          paintCoachMatchView();
-          setText("appError", `Kunde inte spara bytet: ${err?.message || String(err)}`);
-        } finally {
-          matchvySaving = false;
-          nextBtn.disabled = false;
-          if (prevBtn) prevBtn.disabled = false;
+        // The write may already have reached the server. Never replay it here.
+        matchvyUnconfirmed={data,id:row.id,shiftNo:row.shift_no,done,token};
+        setText('matchSaveStatus','Kontrollerar om byte '+row.shift_no+' sparades…');
+        try{
+          const snapshot=await readCoachMatchSnapshot(poolId,lagNo,matchNo);
+          if(current())applyCoachMatchSnapshot(data,snapshot);
+        }catch{
+          if(current())setText('matchSaveStatus','Byte '+row.shift_no+' kunde inte bekräftas. Kontrollerar igen när anslutningen fungerar.');
         }
+      }finally{
+        matchvySaving=false;
+        if(current())paintCoachMatchView();
+      }
+    }
+
+    if(prevBtn&&!prevBtn.dataset.boundMatchvy){
+      prevBtn.dataset.boundMatchvy="1";
+      prevBtn.addEventListener("click",async()=>{
+        if(matchCurrentShiftIndex===0)return;
+        await saveCoachShift(matchCurrentShiftIndex-1,false,matchCurrentShiftIndex-1);
+      });
+    }
+    if(nextBtn&&!nextBtn.dataset.boundMatchvy){
+      nextBtn.dataset.boundMatchvy="1";
+      nextBtn.addEventListener("click",async()=>{
+        if(matchvySaving||matchvyUnconfirmed||matchvyCache?.closed||!matchvyCache?.rows.length)return;
+        const index=matchCurrentShiftIndex;
+        const last=index>=matchvyCache.rows.length-1;
+        if(last&&!confirm(`Avsluta match ${matchNo} för Lag ${lagNo}?`))return;
+        await saveCoachShift(index,true,last?index:index+1);
       });
     }
   }

@@ -45,12 +45,12 @@ function fixture(){
   const context={
     window:{NSKShellActive:true,addEventListener:(type,fn)=>winEvents.set(type,fn),setInterval:(fn,delay)=>timers.push({fn,delay})},
     document:{hidden:false,addEventListener:(type,fn)=>docEvents.set(type,fn)},
-    performance:{now:()=>now},matchvyCache,matchvySaving:false,matchvyRefreshing:false,matchCurrentShiftIndex:0,
+    performance:{now:()=>now},matchvyCache,matchvySaving:false,matchvyRefreshing:false,matchCurrentShiftIndex:0,matchvyWriteVersion:0,matchvyUnconfirmed:null,
     poolId:'15',lagNo:'1',matchNo:'3',rememberMatchShift(){},paintCoachMatchView(){painted++;},
     console:{warn(){}},
-    DB:{async getMatchViewSnapshot(...args){reads.push({args,now});if(fail)throw Error('offline');return {shifts:[{done:true}],config:{},pool:{active:true}};}}
+    DB:{async getMatchViewSnapshot(...args){reads.push({args:args.slice(0,3),now,timeoutMs:args[3]?.timeoutMs});if(fail)throw Error('offline');return {shifts:[{done:true}],config:{},pool:{active:true}};}}
   };
-  vm.runInNewContext(slice(app,'    if (!window.__nskMatchSyncBound) {',"    byId('finishWholePool').onclick="),context);
+  vm.runInNewContext(slice(app,'  async function readCoachMatchSnapshot(', '  function paintCoachMatchView(')+slice(app,'    if (!window.__nskMatchSyncBound) {',"    byId('finishWholePool').onclick="),context);
   const event=async(name,t)=>{now=t;(winEvents.get(name)||docEvents.get(name))();await new Promise(setImmediate);};
   return {context,timers,reads,event,fail(value){fail=value;},painted:()=>painted};
 }
@@ -60,7 +60,7 @@ test('fast focus + visible burst makes one Matchvy read, five-second polling is 
   await f.event('focus',5);
   assert.equal(f.painted(),1); // The first GET is finished before visibility.
   await f.event('visibilitychange',40);
-  assert.deepEqual(f.reads,[{args:['15','1','3'],now:5}]);
+  assert.deepEqual(f.reads,[{args:['15','1','3'],now:5,timeoutMs:10000}]);
   assert.equal(f.timers.length,1);
   assert.equal(f.timers[0].delay,5000);
   await f.timers[0].fn(); // Even if timer and focus are adjacent, cadence is unchanged.
