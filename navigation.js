@@ -26,6 +26,51 @@
    if(!Array.isArray(value.shortcuts)||value.shortcuts.length!==3||!Number.isSafeInteger(value.revision)||value.revision<0)throw Error('Kontots meny kunde inte läsas.');
    return value;
   }
+  const chatAllowed=()=>window.Auth?.getSession?.()?.memberships?.some(m=>m.team_id==='NSK Team 18')&&window.Auth.getSession()?.permissions?.includes('read');
+  let chatUnread=null,chatPollBound=false,chatBusy=false;
+  function paintChatUnread(){
+   for(const link of document.querySelectorAll('a[href="../chatt/"]')){
+    let badge=link.querySelector('.nsk-chat-badge');
+    if(!badge){badge=document.createElement('span');badge.className='nsk-chat-badge';badge.setAttribute('aria-hidden','true');link.append(badge);}
+    badge.hidden=!chatUnread;badge.textContent=chatUnread>=100?'99+':String(chatUnread||'');
+    link.setAttribute('aria-label',chatUnread?'Lagchatt, '+(chatUnread>=100?'minst 100':chatUnread)+' olästa':'Lagchatt');
+   }
+  }
+  async function checkChatUnread(){
+   if(chatBusy||document.hidden||window.NSKShellHost||!chatAllowed()||!window.Auth.getToken())return;
+   const session=window.Auth.getSession(),token=window.Auth.getToken();
+   const seenKey='nsk_chat_seen_v1:'+session.user.id;
+   const seen=()=>{try{return Math.max(0,Number(localStorage.getItem(seenKey))||0);}catch{return 0;}};
+   const version=seen();chatBusy=true;
+   try{
+    const response=await fetch(menuBase()+'/api/auth/team-chat?unread_after='+version,{
+     headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit',
+     ...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout?{signal:AbortSignal.timeout(8000)}:{})
+    });
+    if(window.Auth.getToken()!==token||seen()!==version)return;
+    if(!response.ok){if([401,403,404].includes(response.status)){chatUnread=null;paintChatUnread();}return;}
+    const data=await response.json();if(data.ok!==true||!Number.isInteger(data.unread))return;
+    if(window.Auth.getToken()!==token||seen()!==version)return;
+    const previous=chatUnread;chatUnread=data.unread;paintChatUnread();
+    if(previous!==null&&chatUnread>previous&&currentPage!=='chatt'){
+     let toast=document.getElementById('nskChatToast');
+     if(!toast){toast=document.createElement('div');toast.id='nskChatToast';toast.className='nsk-chat-toast';toast.setAttribute('role','status');document.body.append(toast);}
+     const link=document.createElement('a');link.textContent='Nytt i lagchatten';link.href='../chatt/';
+     toast.replaceChildren(link);toast.hidden=false;
+     clearTimeout(toast.hideTimer);toast.hideTimer=setTimeout(()=>{toast.hidden=true;},6500);
+    }
+   }catch{/* Leave the existing count unchanged during a temporary outage. */}
+   finally{chatBusy=false;}
+  }
+  function bindChatPoll(){
+   if(chatPollBound||window.NSKShellHost||!chatAllowed())return;
+   chatPollBound=true;void checkChatUnread();
+   window.addEventListener('focus',checkChatUnread);window.addEventListener('nsk:chat-seen',()=>{
+    chatUnread=0;paintChatUnread();const toast=document.getElementById('nskChatToast');if(toast)toast.hidden=true;
+   });
+   window.addEventListener('nsk:session-changed',()=>{chatUnread=null;paintChatUnread();});
+   document.addEventListener('visibilitychange',checkChatUnread);setInterval(checkChatUnread,30000);
+  }
   function paintMenu(){
    const old=document.querySelector('.arena-bottom');if(!old)return;
    const signature=JSON.stringify([normalizeMenu(menuState.shortcuts),menuChoices(),currentPage]);if(old.dataset.menuSignature===signature)return;
@@ -35,7 +80,7 @@
    const more=document.createElement('details');more.className='arena-more';const summary=document.createElement('summary');summary.innerHTML='<span aria-hidden="true">•••</span>Mer';more.append(summary);
    const list=document.createElement('div');list.className='arena-more-menu';
    for(const [slug,label] of entries.concat(menuChoices().includes('anvandare')?[['anvandare','Användare']]:[])){if(shortcuts.includes(slug)||slug==='skapapoolspel')continue;const link=document.createElement('a');link.href='../'+slug+'/';link.textContent=label;if(slug===currentPage){link.className='active';link.setAttribute('aria-current','page');summary.classList.add('active');}list.append(link);}
-   more.append(list);bottom.append(more);old.replaceWith(bottom);
+   more.append(list);bottom.append(more);old.replaceWith(bottom);paintChatUnread();
   }
   function mountMenuEditor(){
    if(!document.getElementById('accountDetails')||document.getElementById('menuPreferences'))return;
@@ -194,7 +239,12 @@
     const close=document.createElement('button');close.type='button';close.textContent='Stäng';close.addEventListener('click',()=>dialog.close());
     dialog.append(title,label,code,teamLabel,teamCode,close);button.addEventListener('click',()=>dialog.showModal());
     dialog.addEventListener('click',event=>{if(event.target===dialog){const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();}});
-    brand.append(button);document.body.append(dialog);
+    if(chatAllowed()){
+      const actions=document.createElement('div');actions.className='arena-quick-actions no-print';
+      const chat=document.createElement('a');chat.id='arenaChat';chat.className='arena-chat-button';chat.href='../chatt/';chat.textContent='Chatt';
+      actions.append(button,chat);brand.append(actions);
+    }else brand.append(button);
+    document.body.append(dialog);
   }
   async function render() {
     const nav = document.querySelector('nav.mainmenu');
@@ -234,7 +284,7 @@
       }
       document.body.prepend(scroll);
     }
-    document.body.append(bottom);currentPage=active;menuState=cachedMenu();paintMenu();mountMenuEditor();void syncMenu();bindMobileViewport();decorateIcons();
+    document.body.append(bottom);currentPage=active;menuState=cachedMenu();paintMenu();mountMenuEditor();void syncMenu();bindMobileViewport();bindChatPoll();decorateIcons();
 
   }
   function select(active){currentPage=active;paintMenu();document.querySelectorAll('nav.mainmenu a,.arena-bottom a').forEach(link=>{const selected=link.getAttribute('href')==='../'+active+'/';link.classList.toggle('active',selected);if(selected)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});document.querySelector('.arena-more>summary')?.classList.toggle('active',!!document.querySelector('.arena-more-menu a.active'));}

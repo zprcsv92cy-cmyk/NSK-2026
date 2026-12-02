@@ -1,3 +1,5 @@
+import {handleTeamChatPush,sendTeamChatPush} from './team-chat-push.js';
+import {handleTeamChat} from './team-chat.js';
 import {handleNavigationPreferences} from './navigation-preferences.js';
 import {PRIMARY_ADMIN_ID,PRIMARY_ADMIN_EMAIL,ALL_ACCOUNT_PERMISSIONS,withPrimaryAdministrator,isPrimaryAdministrator} from './primary-administrator.js';
 import {issuePasswordReset,accountEmailEnabled,sendAccountLink,accountRateLimit,passwordHash} from './account-recovery.js';
@@ -53,7 +55,7 @@ async function identity(db, request) {
   const globalAdmin = await db.prepare("SELECT 1 AS enabled FROM auth_global_admins WHERE user_id=? AND enabled=1").bind(user.id).first();
   return withPrimaryAdministrator({ user: { id: user.id, name: user.display_name }, memberships: memberships.results || [], permissions: (grants.results || []).map(row => row.permission), is_global_admin: !!globalAdmin },user);
 }
-export async function handleTeamAuth(request, env) {
+export async function handleTeamAuth(request, env, ctx) {
   if (!env.AUTH_DB) return json({ error: 'Autentisering är inte konfigurerad' }, 503);
   const url = new URL(request.url), path = url.pathname, db = env.AUTH_DB;
   // The designated head administrator may not be removed or restricted through account management.
@@ -95,6 +97,13 @@ export async function handleTeamAuth(request, env) {
     return user ? json(user) : json({ error: 'Inte inloggad' }, 401);
   }
   if(path === '/api/auth/navigation')return handleNavigationPreferences(request,db,await identity(db,request),json);
+  if(path === '/api/auth/team-chat-push')return handleTeamChatPush(request,env,await identity(db,request),json);
+  if(path === '/api/auth/team-chat'){
+    const actor=await identity(db,request);
+    return handleTeamChat(request,db,actor,json,message=>{
+      if(ctx?.waitUntil)ctx.waitUntil(sendTeamChatPush(env,actor.user.id,message).catch(()=>{}));
+    });
+  }
   // Staging access check for NSK features. Deny by default; personal grants are authoritative.
   if (path === '/api/auth/feature-access' && request.method === 'GET') {
     const actor = await identity(db, request);
@@ -148,7 +157,16 @@ export async function handleTeamAuth(request, env) {
   // Never let intermediaries cache authentication responses.
   if (path === '/api/auth/logout' && request.method === 'POST') {
     const token = bearer(request);
-    if (token) await db.prepare("UPDATE auth_sessions SET revoked_at=datetime('now') WHERE token_hash=? AND revoked_at IS NULL").bind(await sha256(token)).run();
+    if(token){
+      const hash=await sha256(token);
+      const data=await request.json().catch(()=>({}));
+      const endpoint=data?.chat_push_endpoint;
+      if(typeof endpoint==='string'&&endpoint.length<=1100){
+        await db.prepare('DELETE FROM auth_team_chat_push WHERE endpoint=? AND user_id IN (SELECT user_id FROM auth_sessions WHERE token_hash=?)')
+          .bind(endpoint,hash).run().catch(()=>{});
+      }
+      await db.prepare("UPDATE auth_sessions SET revoked_at=datetime('now') WHERE token_hash=? AND revoked_at IS NULL").bind(hash).run();
+    }
     return json({ ok: true });
   }
   const activationIssue = new RegExp('^/api/auth/users/([a-f0-9-]{36})/setup-token$').exec(path);

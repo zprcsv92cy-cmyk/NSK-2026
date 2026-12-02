@@ -158,13 +158,25 @@
   }
   async function logout() {
     const current = token();
+    let chatEndpoint=null;
+    try{
+      chatEndpoint=localStorage.getItem('nsk_chat_push_endpoint_v1');
+      localStorage.removeItem('nsk_chat_push_endpoint_v1');
+    }catch{}
+    if(chatEndpoint&&typeof navigator!=='undefined'&&navigator.serviceWorker){
+      void navigator.serviceWorker.getRegistration().then(reg=>reg?.pushManager?.getSubscription()).then(sub=>{
+        if(sub?.endpoint===chatEndpoint)return sub.unsubscribe();
+      }).catch(()=>{});
+    }
     clear(false);
     try { localStorage.removeItem('nsk_admin_token'); localStorage.removeItem('nsk_match_token'); } catch {}
     let revocation;
     if (base && current) {
       try {
         revocation=fetch(base + '/api/auth/logout', {
-          method: 'POST', headers: { Authorization: 'Bearer ' + current }, credentials: 'omit', keepalive: true,
+          method: 'POST', headers: { Authorization: 'Bearer ' + current, ...(chatEndpoint?{'Content-Type':'application/json'}:{}) },
+          credentials: 'omit', keepalive: true,
+          ...(chatEndpoint?{body:JSON.stringify({chat_push_endpoint:chatEndpoint})}:{}),
           signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined
         }).catch(()=>{});
       } catch { /* Local logout succeeds even if the server is unavailable. */ }
