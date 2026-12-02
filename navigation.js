@@ -120,13 +120,11 @@
   // The shell hosts editors in an iframe. Safari pans the outer viewport when
   // their keyboard opens, so checking only the outer activeElement is insufficient.
   const keyboardEditor='input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=date]):not([type=time]):not([type=month]):not([type=week]):not([type=datetime-local]):not([type=color]):not([type=range]):not([type=button]):not([type=submit]):not([type=reset]):not([readonly]),textarea:not([readonly]),[contenteditable]:not([contenteditable="false"])';
-  function editingViewport(doc=document,{focusOnly=false}={}){
-    // Training attendance stays navigable when an import field retains focus.
-    if(focusOnly&&doc.body?.classList.contains('training-page'))return false;
+  function editingViewport(doc=document){
     try{
       const element=doc.activeElement;
       if(element?.matches(keyboardEditor))return true;
-      if(element?.tagName==='IFRAME')return element.contentDocument?editingViewport(element.contentDocument,{focusOnly}):true;
+      if(element?.tagName==='IFRAME')return element.contentDocument?editingViewport(element.contentDocument):true;
     }catch{return true;}
     return false;
   }
@@ -149,11 +147,7 @@
     // Embedded pages fill their iframe. Only the outer document owns keyboard
     // sizing; fixed inner bodies can be clipped a second time by iOS.
     if(window.NSKShellHost)return;
-    if(document.documentElement.dataset?.nskNativeForm==='true'){
-      const syncNative=()=>document.documentElement.classList.toggle('nsk-mobile-editing',window.innerWidth<=760&&editingViewport());
-      for(const event of ['focusin','focusout'])document.addEventListener(event,()=>setTimeout(syncNative,0));
-      window.addEventListener('resize',syncNative,{passive:true});syncNative();return;
-    }
+    const nativeForm=document.documentElement.dataset?.nskNativeForm==='true';
     let frame=0;
     const sync=()=>{
       frame=0;
@@ -164,14 +158,14 @@
       const keyboard=mobile&&editing&&unzoomed&&window.parent===window&&
         !!viewport&&window.innerHeight-viewport.height>120;
       document.documentElement.classList.toggle('nsk-keyboard-open',keyboard);
-      // iOS standalone mode may shrink both viewport heights equally. Hide the
-      // menu on editor focus as well, before keyboard dimensions are reported.
-      document.documentElement.classList.toggle('nsk-mobile-editing',mobile&&window.parent===window&&(keyboard||editingViewport(document,{focusOnly:true})));
-      const values={'--nsk-app-height':Math.round(keyboard?viewport.height:window.innerHeight)+'px',
-        '--nsk-app-top':Math.round(keyboard?viewport.offsetTop:0)+'px'};
+      const values=nativeForm
+        ?{'--nsk-menu-bottom':Math.round(keyboard?Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop):0)+'px'}
+        :{'--nsk-app-height':Math.round(keyboard?viewport.height:window.innerHeight)+'px',
+          '--nsk-app-top':Math.round(keyboard?viewport.offsetTop:0)+'px'};
       for(const [name,value] of Object.entries(values)){
         if(document.documentElement.style.getPropertyValue(name)!==value)document.documentElement.style.setProperty(name,value);
       }
+      if(nativeForm)return;
       // Field switches can happen without a new keyboard resize (for example
       // Name to Email), including iOS modes with equal viewport heights.
       if(mobile&&editing&&unzoomed)revealEditor();
