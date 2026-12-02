@@ -5,6 +5,7 @@ name = "nsk-auth"
 main = "worker/production-entry.js"
 compatibility_date = "2026-10-01"
 workers_dev = true
+keep_vars = true
 
 [[d1_databases]]
 binding = "AUTH_DB"

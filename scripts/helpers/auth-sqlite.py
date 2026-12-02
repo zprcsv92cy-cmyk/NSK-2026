@@ -1,10 +1,10 @@
-import sqlite3,json,sys
+import sqlite3,json,sys,base64
 conn=sqlite3.connect(sys.argv[1]);conn.row_factory=sqlite3.Row;conn.execute('PRAGMA foreign_keys=ON')
 data=json.load(sys.stdin)
 def execute(item):
  before=conn.total_changes
- cur=conn.execute(item['sql'],item.get('params',[]))
- rows=[dict(r) for r in cur.fetchall()] if cur.description else []
+ cur=conn.execute(item['sql'],[base64.b64decode(v['__test_blob__']) if isinstance(v,dict) and '__test_blob__' in v else v for v in item.get('params',[])])
+ rows=[{k:list(v) if isinstance(v,bytes) else v for k,v in dict(r).items()} for r in cur.fetchall()] if cur.description else []
  return {'results':rows,'meta':{'changes':conn.total_changes-before},'success':True}
 try:
  if 'script' in data:conn.executescript(data['script']);out={'success':True}

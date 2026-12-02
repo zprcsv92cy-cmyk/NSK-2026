@@ -53,3 +53,27 @@ self.addEventListener("fetch", (event) => {
     }
   })());
 });
+
+self.addEventListener('push',event=>{
+  let payload;try{payload=event.data?.json();}catch{return;}
+  if(payload?.title!=='NSK · Lagchatt')return;
+  const scope=new URL(self.registration.scope);
+  event.waitUntil(self.registration.showNotification(payload.title,{
+    body:typeof payload.body==='string'?payload.body:'Nytt meddelande i lagchatten.',
+    icon:new URL('icon-192.png',scope).href,tag:'nsk-team-chat',
+    data:{nskTeamChat:true},actions:[{action:'open-chat',title:'Öppna och svara'}]
+  }));
+});
+self.addEventListener('notificationclick',event=>{
+  if(event.notification.data?.nskTeamChat!==true)return;
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const url=new URL('chatt/',self.registration.scope);
+    const existing=(await self.clients.matchAll({type:'window',includeUncontrolled:true})).find(c=>{
+      const current=new URL(c.url);
+      return current.origin===url.origin&&(current.pathname===url.pathname||(current.searchParams.get('view')||'').startsWith(url.pathname));
+    });
+    if(existing)return existing.focus();
+    return self.clients.openWindow(url.href);
+  })());
+});
