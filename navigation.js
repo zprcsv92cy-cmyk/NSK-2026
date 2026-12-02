@@ -153,7 +153,10 @@
       frame=0;
       const viewport=window.visualViewport;
       const unzoomed=!viewport||Math.abs(viewport.scale-1)<0.01;
-      const mobile=window.innerWidth<=760,editing=editingViewport();
+      const shortTouchShell=document.body?.classList.contains('nsk-shell')&&window.matchMedia?.(
+        '(orientation:landscape) and (max-width:960px) and (max-height:500px) and (hover:none) and (pointer:coarse)'
+      ).matches;
+      const mobile=window.innerWidth<=760||shortTouchShell,editing=editingViewport();
       // Inner iframe viewports do not report the outer keyboard dimensions.
       const keyboard=mobile&&editing&&unzoomed&&window.parent===window&&
         !!viewport&&window.innerHeight-viewport.height>120;

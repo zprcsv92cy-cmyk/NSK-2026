@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../navigation.js',import.meta.url),'utf8');
 const section=source.slice(source.indexOf('  const keyboardEditor='),source.indexOf('  function mountCodes('));
-function fixture({editing=true,nested=true,zoom=1,height=390,offset=60,embedded=false,nativeForm=false}={}){
+function fixture({editing=true,nested=true,zoom=1,height=390,offset=60,embedded=false,nativeForm=false,landscapePhone=false,desktop=false}={}){
  const events={},visualEvents={},styles=new Map(),classes=new Set();
  const scroll={scrollTop:0,getBoundingClientRect:()=>({top:0,bottom:300})};
  const input={tagName:'INPUT',matches:()=>true,closest:()=>scroll,getBoundingClientRect:()=>({top:400,bottom:444})};
  const body={tagName:'BODY',matches:()=>false};
  const inner={activeElement:editing?input:body};
- const document={activeElement:nested?{tagName:'IFRAME',matches:()=>false,contentDocument:inner}:inner.activeElement,
+ const document={body:{classList:{contains:cls=>cls==='nsk-shell'&&(landscapePhone||desktop)}},activeElement:nested?{tagName:'IFRAME',matches:()=>false,contentDocument:inner}:inner.activeElement,
   documentElement:{dataset:{nskNativeForm:String(nativeForm)},classList:{toggle:(name,on)=>on?classes.add(name):classes.delete(name)},style:{getPropertyValue:key=>styles.get(key),setProperty:(key,value)=>styles.set(key,value)}},
   addEventListener:(name,fn)=>events[name]=fn};
- const window={innerWidth:390,innerHeight:800,scrollY:0,visualViewport:{scale:zoom,height,offsetTop:offset,addEventListener:(name,fn)=>visualEvents[name]=fn},addEventListener:()=>{},scrollTo:()=>{window.scrollY=0;}};
+ const window={innerWidth:landscapePhone||desktop?844:390,innerHeight:landscapePhone||desktop?390:800,matchMedia:query=>({matches:landscapePhone&&query.includes('pointer:coarse')}),scrollY:0,visualViewport:{scale:zoom,height,offsetTop:offset,addEventListener:(name,fn)=>visualEvents[name]=fn},addEventListener:()=>{},scrollTo:()=>{window.scrollY=0;}};
  window.parent=window;if(embedded)window.NSKShellHost={};
  let queued;
  Function('document','window','requestAnimationFrame','setTimeout',section+'bindMobileViewport();')(document,window,fn=>{queued=fn;return 1;},()=>{});
@@ -76,4 +76,15 @@ test('training attendance controls leave the menu visible on mobile',()=>{
   f.resize();
   assert(!f.classes.has('nsk-keyboard-open'),control);
  }
+});
+
+test('short touch landscape follows the visible keyboard without treating a desktop as a phone',()=>{
+ const mobile=fixture({landscapePhone:true,height:205,offset:24});
+ assert(mobile.classes.has('nsk-keyboard-open'));
+ assert.equal(mobile.styles.get('--nsk-app-height'),'205px');
+ assert.equal(mobile.styles.get('--nsk-app-top'),'24px');
+ mobile.window.visualViewport.height=390;mobile.window.visualViewport.offsetTop=0;mobile.resize();
+ assert(!mobile.classes.has('nsk-keyboard-open'));assert.equal(mobile.styles.get('--nsk-app-height'),'390px');
+ const desktop=fixture({desktop:true,height:205,offset:24});
+ assert(!desktop.classes.has('nsk-keyboard-open'));assert.equal(desktop.styles.get('--nsk-app-height'),'390px');
 });
