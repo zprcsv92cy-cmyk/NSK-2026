@@ -2365,72 +2365,127 @@ window.NSK2App = (() => {
 
   let shiftToggleSaving = false;
   const shiftPending=new Set();
-  let shiftUndo=null;
+  let shiftUndo=null,shiftLastConfirmationVersion=0,shiftRepairing=false;
   let shiftRefreshBusy = false;
   let shiftLoadsInFlight = 0;
   let shiftViewGeneration = 0,shiftDoneVersion=0;
   let shiftStructure=null,shiftBackgroundRefresh=false;
   const shiftStructureOf=rows=>JSON.stringify(rows.map(r=>[r.id,r.shift_no,r.period_no,r.time_left,r.players_json]));
 
-  async function toggleShiftDone(shiftNo) {
-    const poolId = sessionStorage.getItem("nsk2_pool_id");
-    const lagNo = sessionStorage.getItem("nsk2_lag_nr") || "1";
-    const matchNo = byId("shiftMatch")?.value || "1";
+  const shiftUnconfirmed=new Map();
+  const shiftContext=()=>({
+    poolId:sessionStorage.getItem("nsk2_pool_id"),
+    lagNo:sessionStorage.getItem("nsk2_lag_nr")||"1",
+    matchNo:byId("shiftMatch")?.value||"1",
+    token:window.Auth?.getToken?.(), team:window.Auth?.activeTeam?.()
+  });
+  const sameShiftContext=(a,b)=>a.poolId===b.poolId&&a.lagNo===b.lagNo&&a.matchNo===b.matchNo&&a.token===b.token&&a.team===b.team;
+  const shiftRowKey=(context,shiftNo)=>JSON.stringify([context.poolId,context.lagNo,context.matchNo,shiftNo]);
+  const pendingShiftChecks=context=>[...shiftUnconfirmed.values()].filter(op=>sameShiftContext(op,context));
+  const readFreshShiftChecks=({poolId,lagNo,matchNo})=>DB.listShiftSchema(poolId,lagNo,matchNo,{fresh:true,timeoutMs:10000});
+  function paintShiftCheck(el,done){
+    el.classList.toggle("done",done);el.setAttribute("aria-pressed",String(done));el.textContent=done?"✓":"";
+  }
+  function showPendingShiftChecks(context){
+    const checks=pendingShiftChecks(context);
+    for(const op of checks){
+      const el=document.querySelector(`[data-shift-toggle="${op.shiftNo}"]`);
+      if(el?.dataset.shiftId===op.id){el.disabled=true;el.setAttribute("aria-busy","true");}
+    }
+    const undo=byId("shiftUndoButton");
+    if(undo){undo.hidden=!shiftUndo;undo.disabled=shiftToggleSaving||checks.length>0;}
+    if(checks.length)setText("shiftMsg","Kan inte bekräfta byte "+checks.map(op=>op.shiftNo).join(", ")+". Kontrollerar igen när anslutningen fungerar.");
+  }
+  function confirmShiftCheck(op){
+    // A delayed confirmation must not replace the undo for a newer action.
+    if(op.version>=shiftLastConfirmationVersion){
+      shiftLastConfirmationVersion=op.version;
+      shiftUndo=op.undo?null:op;
+    }
+    setText("appError","");
+    setText("shiftMsg",op.done?"Byte "+op.shiftNo+" markerat som genomfört.":"Byte "+op.shiftNo+" urbockat. Markeringen är borttagen.");
+  }
+  function reconcileShiftChecks(context,rows){
+    for(const op of pendingShiftChecks(context)){
+      const row=rows.find(r=>String(r.id)===op.id&&String(r.shift_no)===op.shiftNo);
+      shiftUnconfirmed.delete(op.key);
+      const el=document.querySelector(`[data-shift-toggle="${op.shiftNo}"]`);
+      if(el?.dataset.shiftId===op.id){
+        if(row)paintShiftCheck(el,row.done);
+        el.disabled=!row;
+        el.removeAttribute("aria-busy");
+      }
+      if(row?.done===op.done)confirmShiftCheck(op);
+      else {
+        if(op.undo&&shiftUndo===op.undo&&(!row||row.done!==op.undo.done))shiftUndo=null;
+        setText("shiftMsg",row?"Byte "+op.shiftNo+" har inte den begärda markeringen. Aktuell status visas.":"Byte "+op.shiftNo+" kunde inte bekräftas eftersom schemat ändrades.");
+      }
+    }
+    showPendingShiftChecks(context);
+  }
 
-    const el = document.querySelector(`[data-shift-toggle="${shiftNo}"]`);
-    const key=[poolId,lagNo,matchNo,shiftNo].join(":");
-    if (!el || !poolId || shiftPending.has(key)) return;
-    shiftPending.add(key);shiftToggleSaving = true;shiftDoneVersion++;
+  async function toggleShiftDone(shiftNo,undo=null) {
+    const context=shiftContext(),{poolId,lagNo,matchNo}=context;
+    const el=document.querySelector(`[data-shift-toggle="${shiftNo}"]`);
+    const id=el?.dataset.shiftId, key=shiftRowKey(context,shiftNo);
+    if(!el||el.disabled||!poolId||!id||shiftLoadsInFlight||shiftRepairing||(shiftToggleSaving&&!shiftPending.size)||shiftPending.has(key)||
+        pendingShiftChecks(context).some(op=>op.key===key)||undo&&undo.id!==id)return;
     const generation=shiftViewGeneration;
-    const selectedNow=()=>generation===shiftViewGeneration&&sessionStorage.getItem("nsk2_pool_id")===poolId&&(sessionStorage.getItem("nsk2_lag_nr")||"1")===lagNo&&(byId("shiftMatch")?.value||"1")===matchNo;
-    el.disabled=true;el.setAttribute("aria-busy","true");setText("shiftMsg","Sparar byte "+shiftNo+"…");
-
-    const nextDone = !el.classList.contains("done");
-    el.classList.toggle("done", nextDone);
-    el.setAttribute("aria-pressed",String(nextDone));el.textContent=nextDone?"✓":"";
+    const selectedNow=()=>generation===shiftViewGeneration&&sameShiftContext(context,shiftContext());
+    const op={...context,id,key,shiftNo,undo,done:undo?!undo.done:!el.classList.contains("done"),version:++shiftDoneVersion};
+    shiftPending.add(key);shiftToggleSaving=true;
+    el.disabled=true;el.setAttribute("aria-busy","true");
+    const undoButton=byId("shiftUndoButton");
+    if(undoButton)undoButton.disabled=true;
+    setText("appError","");setText("shiftMsg","Sparar byte "+shiftNo+"…");
 
     try {
-      await DB.setShiftDone(poolId, lagNo, matchNo, shiftNo, nextDone, el.dataset?.shiftId);
+      await DB.setShiftDone(poolId,lagNo,matchNo,shiftNo,op.done,id,{timeoutMs:15000});
       if(selectedNow()){
-        shiftUndo={poolId,lagNo,matchNo,shiftNo,after:nextDone};if(byId("shiftUndoButton"))byId("shiftUndoButton").hidden=false;
-        el.setAttribute("aria-pressed",String(nextDone));el.textContent=nextDone?"✓":"";
-        setText("appError","");setText("shiftMsg",nextDone?"Byte "+shiftNo+" markerat som genomfört.":"Byte "+shiftNo+" urbockat. Markeringen är borttagen.");
+        paintShiftCheck(el,op.done);
+        confirmShiftCheck(op);
       }
-      return true;
     } catch (err) {
-      el.classList.toggle("done", !nextDone);
-      el.setAttribute("aria-pressed",String(!nextDone));el.textContent=!nextDone?"✓":"";if(selectedNow()){setText("shiftMsg","Bytet kunde inte sparas. Försök igen.");
-      setText("appError", err?.message || String(err));}return false;
+      if(!selectedNow())return;
+      const status=Number(err?.status);
+      if(!status||status===408||status>=500||status>=200&&status<300){
+        // The server might already have applied this write. Read back; never replay.
+        shiftUnconfirmed.set(key,op);
+      }else{
+        setText("shiftMsg","Bytet kunde inte sparas. Försök igen.");
+        setText("appError",err?.message||String(err));
+      }
     } finally {
-      shiftPending.delete(key);shiftToggleSaving=shiftPending.size>0;el.disabled=false;el.removeAttribute("aria-busy");
+      shiftPending.delete(key);shiftToggleSaving=shiftPending.size>0;
+      if(selectedNow()){
+        el.disabled=false;el.removeAttribute("aria-busy");
+        showPendingShiftChecks(context);
+        if(pendingShiftChecks(context).length)void refreshShiftDoneMarks();
+      }
     }
   }
 
   // Synkronisera enbart avbockningarna. Bygg inte om tabellen under match.
   async function refreshShiftDoneMarks() {
     if (document.hidden || window.NSKShellActive===false || shiftRefreshBusy || shiftLoadsInFlight > 0 || shiftToggleSaving || !byId("shiftTableWrap")) return;
-    const poolId = sessionStorage.getItem("nsk2_pool_id");
-    const lagNo = sessionStorage.getItem("nsk2_lag_nr") || "1";
-    const matchNo = byId("shiftMatch")?.value || "1";
-    if (!poolId) return;
-    const generation = shiftViewGeneration,doneVersion=shiftDoneVersion;
-    shiftRefreshBusy = true;
+    const context=shiftContext();
+    if(!context.poolId)return;
+    const generation=shiftViewGeneration,doneVersion=shiftDoneVersion;
+    shiftRefreshBusy=true;
     try {
-      const rows = await DB.listShiftSchema(poolId, lagNo, matchNo);
-      if (shiftToggleSaving || doneVersion!==shiftDoneVersion || generation !== shiftViewGeneration ||
-          sessionStorage.getItem("nsk2_pool_id") !== poolId ||
-          (sessionStorage.getItem("nsk2_lag_nr") || "1") !== lagNo ||
-          (byId("shiftMatch")?.value || "1") !== matchNo) return;
+      const rows=await readFreshShiftChecks(context);
+      if(shiftToggleSaving||doneVersion!==shiftDoneVersion||generation!==shiftViewGeneration||!sameShiftContext(context,shiftContext()))return;
+      reconcileShiftChecks(context,rows);
       const checks = [...document.querySelectorAll("#shiftTableWrap [data-shift-toggle]")];
       if(checks.length!==rows.length||shiftStructure!==null&&shiftStructureOf(rows)!==shiftStructure){
         setText('dataFreshness','Hämtar uppdaterat bytesschema…');shiftBackgroundRefresh=true;
         try{await renderShiftSchema();}finally{shiftBackgroundRefresh=false;}return;
       }
       setText('dataFreshness','Uppdaterat '+new Date().toLocaleTimeString('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit'}));
-      for (const check of checks) {
-        const n = Number(check.dataset.shiftToggle);
-        if (Number.isSafeInteger(n) && n >= 1 && rows.some(r=>Number(r.shift_no)===n))
-          {const done=!!rows.find(r=>Number(r.shift_no)===n)?.done;check.classList.toggle("done",done);check.setAttribute("aria-pressed",String(done));check.textContent=done?"✓":"";}
+      const byNumber=new Map(rows.map(row=>[String(row.shift_no),row]));
+      for(const check of checks){
+        const row=byNumber.get(check.dataset.shiftToggle);
+        if(row&&String(row.id)===check.dataset.shiftId)paintShiftCheck(check,row.done);
       }
     } catch (err) {
       setText('dataFreshness','Kan vara inaktuellt · Uppdateringen misslyckades');
@@ -2443,6 +2498,7 @@ window.NSK2App = (() => {
   if (!window.__nskShiftSyncBound) {
     window.__nskShiftSyncBound = true;
     window.addEventListener("focus", refreshShiftDoneMarks);
+    window.addEventListener("online", refreshShiftDoneMarks);
     document.addEventListener("visibilitychange", refreshShiftDoneMarks);
     window.setInterval(refreshShiftDoneMarks, 5000);
   }
@@ -2493,13 +2549,33 @@ window.NSK2App = (() => {
         });
       }
 
-      byId('shiftUndoButton')?.addEventListener('click',async()=>{
-        const last=shiftUndo;if(!last||shiftToggleSaving)return;
-        if(last.poolId!==sessionStorage.getItem('nsk2_pool_id')||last.lagNo!==(sessionStorage.getItem('nsk2_lag_nr')||'1')||last.matchNo!==(byId('shiftMatch')?.value||'1'))return;
-        const button=byId('shiftUndoButton');button.disabled=true;
-        try{const rows=await DB.listShiftSchema(last.poolId,last.lagNo,last.matchNo);const current=rows.find(r=>Number(r.shift_no)===Number(last.shiftNo));if(!current||current.done!==last.after)throw Error('Bytet har ändrats. Läs om schemat innan du ändrar.');if(await toggleShiftDone(last.shiftNo)){shiftUndo=null;button.hidden=true;}}
-        catch(error){setText('shiftMsg',error.message);}finally{button.disabled=false;}
-      });
+      if(byId('shiftUndoButton'))byId('shiftUndoButton').onclick=async()=>{
+        const last=shiftUndo,context=shiftContext(),button=byId('shiftUndoButton');
+        if(!last||button.disabled||shiftToggleSaving||shiftLoadsInFlight||shiftRepairing||
+            !sameShiftContext(last,context)||pendingShiftChecks(context).length)return;
+        const generation=shiftViewGeneration;
+        const current=()=>sameShiftContext(context,shiftContext())&&generation===shiftViewGeneration&&shiftUndo===last;
+        // Hold navigation and other undo attempts until the preflight read completes.
+        shiftToggleSaving=true;button.disabled=true;shiftDoneVersion++;
+        setText("shiftMsg","Kontrollerar byte "+last.shiftNo+" innan det ångras…");
+        let verified=false;
+        try{
+          const rows=await readFreshShiftChecks(context);
+          if(!current())return;
+          const row=rows.find(r=>String(r.id)===last.id&&String(r.shift_no)===last.shiftNo);
+          if(row?.done!==last.done){
+            shiftUndo=null;
+            setText("shiftMsg","Markeringen har ändrats. Ingen ändring gjordes.");
+            return;
+          }
+          verified=true;
+        }catch{
+          if(current())setText("shiftMsg","Kunde inte kontrollera bytet. Ingen ändring gjordes.");
+        }finally{
+          shiftToggleSaving=shiftPending.size>0;showPendingShiftChecks(shiftContext());
+        }
+        if(verified&&current())await toggleShiftDone(last.shiftNo,last);
+      };
       await renderShiftSchema();
     } catch (err) {
       setText("appError", err?.message || String(err));
@@ -2589,7 +2665,7 @@ window.NSK2App = (() => {
     setActiveShiftTeamButton(lagNo);
     setActiveShiftMatchButton(matchNo);
     const openMatch=byId('openMatchView');
-    if(openMatch){openMatch.textContent=pool?.active===false?'Visa matchvy':rows.some(r=>r.done)?'Återgå till matchvy':'Starta match '+matchNo;openMatch.setAttribute('aria-disabled',String(!rows.length));openMatch.onclick=async event=>{event.preventDefault();try{if(!rows.length)throw Error('Spara laguppställning och skapa bytesschema först.');if(pool?.active!==false&&!rows.some(r=>r.done)&&DB.assertMatchReady)await DB.assertMatchReady(poolId,lagNo,matchNo);(window.NSKNavigate||((url)=>{location.href=url;}))('../matchvy/');}catch(error){setText('shiftMsg',error.message);}};}
+    if(openMatch){openMatch.textContent=pool?.active===false?'Visa matchvy':rows.some(r=>r.done)?'Återgå till matchvy':'Starta match '+matchNo;openMatch.setAttribute('aria-disabled',String(!rows.length));openMatch.onclick=async event=>{event.preventDefault();if(shiftToggleSaving||pendingShiftChecks(shiftContext()).length)return;try{if(!rows.length)throw Error('Spara laguppställning och skapa bytesschema först.');if(pool?.active!==false&&!rows.some(r=>r.done)&&DB.assertMatchReady)await DB.assertMatchReady(poolId,lagNo,matchNo);(window.NSKNavigate||((url)=>{location.href=url;}))('../matchvy/');}catch(error){setText('shiftMsg',error.message);}};}
     if(!wrap)return;
     if (!rows.length) {
       // Saknat schema: återskapa bara den valda matchen, aldrig andra matcher.
@@ -2669,9 +2745,11 @@ window.NSK2App = (() => {
     `;
 
     if(pool?.active===false){for(const control of wrap.querySelectorAll("button"))control.disabled=true;setText("shiftMsg","Poolspelet är avslutat. Återöppna det i kalendern för att ändra.");}
+    showPendingShiftChecks(shiftContext());
     const repairButton = byId("repairOutdatedShifts");
     if (repairButton) repairButton.addEventListener("click", async () => {
-      repairButton.disabled = true;
+      if(shiftRepairing||shiftToggleSaving||pendingShiftChecks(shiftContext()).length)return;
+      shiftRepairing=true;repairButton.disabled = true;
       repairButton.textContent='Slutför omräkningen…';
       setText('shiftMsg','Räknar om alla bytestider för Match '+matchNo+'…');
       try {
@@ -2685,7 +2763,7 @@ window.NSK2App = (() => {
         setText('appError','Omräkningen är inte klar. '+(err?.message||String(err)));
         setText('shiftMsg','Tryck Slutför omräkning för att fortsätta.');
         repairButton.disabled=false;repairButton.textContent='Slutför omräkning för Match '+matchNo;
-      }
+      }finally{shiftRepairing=false;}
     });
   }
 

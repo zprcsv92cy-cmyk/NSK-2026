@@ -8,8 +8,8 @@ test('queued lineup captures original match and choices before asynchronous save
  context.run.queueAutoSaveLineup();controls.lineupMatch.value='2';controls.lineupPlayer1.value='7';assert.equal(await context.run.flushLineupChanges(),true);assert.equal(calls[0].matchNo,'1');assert.equal(calls[0].players[0],'6');
 });
 test('quick taps on different shifts both save, a second tap on same pending shift does not duplicate',async()=>{
- const nodes=new Map([1,2].map(n=>[String(n),{disabled:false,textContent:'',setAttribute(){},removeAttribute(){},classList:{done:false,contains(){return this.done},toggle(k,v){this.done=v}}}])),calls=[],resolvers=[];
- const context={sessionStorage:{getItem:k=>k==='nsk2_pool_id'?'10':'1'},byId:()=>({value:'1'}),document:{querySelector:q=>nodes.get(/"(\d+)"/.exec(q)[1])},DB:{setShiftDone:async(...args)=>{calls.push(args);await new Promise(resolve=>resolvers.push(resolve));}},setText(){}};
+ const nodes=new Map([1,2].map(n=>[String(n),{disabled:false,dataset:{shiftId:String(n)},textContent:'',setAttribute(){},removeAttribute(){},classList:{done:false,contains(){return this.done},toggle(k,v){this.done=v}}}])),calls=[],resolvers=[];
+ const context={window:{},sessionStorage:{getItem:k=>k==='nsk2_pool_id'?'10':'1'},byId:()=>({value:'1'}),document:{querySelector:q=>nodes.get(/"(\d+)"/.exec(q)[1])},DB:{setShiftDone:async(...args)=>{calls.push(args);await new Promise(resolve=>resolvers.push(resolve));}},setText(){}};
  vm.runInNewContext(section('  let shiftToggleSaving = false;','  // Synkronisera enbart avbockningarna')+';globalThis.toggle=toggleShiftDone;',context);
  const one=context.toggle('1'),two=context.toggle('2');await context.toggle('1');assert.equal(calls.length,2);for(const resolve of resolvers)resolve();await Promise.all([one,two]);assert.equal(nodes.get('1').textContent,'✓');assert.equal(nodes.get('2').textContent,'✓');
 });
