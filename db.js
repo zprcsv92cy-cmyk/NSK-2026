@@ -144,7 +144,7 @@ window.DB = (() => {
   const normalizeMatchShifts=(shifts,poolId,lagNo,matchNo)=>shifts.filter(r=>first(r.Poolspel)==id(poolId)&&num(r.Lagnummer)==lagNo&&num(r.Matchnummer)==matchNo).map(r=>({id:r.id,pool_id:id(poolId),lag_no:num(r.Lagnummer),match_no:num(r.Matchnummer),shift_no:num(r.Bytenummer),period_no:num(r.Periodnummer),time_left:r['Tid kvar']||'',players_json:linked(r['Spelare på plan']),done:!!r.Genomfört})).sort((a,b)=>a.shift_no-b.shift_no);
   async function listShiftSchema(poolId,lagNo,matchNo){return normalizeMatchShifts(await rows('bytesschema',await teamId(),false,{pool_id:poolId,lag_no:lagNo,match_no:matchNo}),poolId,lagNo,matchNo)}
   let matchSnapshotUnavailableUntil=0;
-  async function getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool=true}={}){
+  async function getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool=true,timeoutMs}={}){
     const token=window.Auth?.getToken?.(), activeTeam=window.Auth?.activeTeam?.();
     const assertSession=()=>{
       if(window.Auth?.getToken?.()!==token||window.Auth?.activeTeam?.()!==activeTeam)
@@ -163,7 +163,7 @@ window.DB = (() => {
     if(!token)throw Error('Personlig inloggning och lagval krävs för poolspel och matcher');
     const query=new URLSearchParams({pool_id:poolId,lag_no:lagNo,match_no:matchNo});
     if(includePool&&window.APP_CONFIG?.POOL_REMOVAL_STATE_ENABLED===true)query.set('pool_state','1');
-    const response=await fetch(API+'/api/match-view-snapshot?'+query,{cache:'no-store',headers:{Authorization:'Bearer '+token}});
+    const response=await fetch(API+'/api/match-view-snapshot?'+query,{cache:'no-store',headers:{Authorization:'Bearer '+token},...(timeoutMs && typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? {signal:AbortSignal.timeout(timeoutMs)} : {})});
     const unsupported=response.status===404||response.status===403&&
       (await response.clone().json().catch(()=>null))?.error==='Behörighetskontrollerad läsning krävs';
     assertSession();
@@ -377,10 +377,10 @@ window.DB = (() => {
     return saveShiftSchema(poolId,lagNo,matchNo,[]);
   }
   // Completed shifts use the same personal authorization as the rest of the app.
-  async function matchRequest(path,payload){
+  async function matchRequest(path,payload,{timeoutMs}={}){
     async function send(token){
       for(let attempt=0;attempt<100;attempt++){
-      const response=await fetch(`${API}${path}`,{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload)});
+      const response=await fetch(`${API}${path}`,{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload),...(timeoutMs && typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? {signal:AbortSignal.timeout(timeoutMs)} : {})});
       const data=await response.json().catch(()=>({}));
       if(response.status===409&&data.pending_retime===true)continue;
       if(!response.ok||!data.ok)throw Object.assign(new Error(data.error||'Kunde inte spara byte'),{status:response.status});
@@ -393,15 +393,15 @@ window.DB = (() => {
     if(!personalToken)throw new Error('Personlig inloggning krävs för att checka byten.');
     return send(personalToken);
   }
-  async function setShiftDone(poolId,lagNo,matchNo,shiftNo,done,knownRowId){
+  async function setShiftDone(poolId,lagNo,matchNo,shiftNo,done,knownRowId,options){
     if(Number.isSafeInteger(Number(knownRowId))&&Number(knownRowId)>0){
-      return matchRequest(`/api/bytesschema/${Number(knownRowId)}/done`,{done:!!done});
+      return matchRequest(`/api/bytesschema/${Number(knownRowId)}/done`,{done:!!done},options);
     }
     return serialWrite(async()=>{
       const shifts=await listShiftSchema(poolId,lagNo,matchNo);
       const shift=shifts.find(s=>s.shift_no===Number(shiftNo));
       if(!shift)throw new Error('Bytet hittades inte');
-      return matchRequest(`/api/bytesschema/${shift.id}/done`,{done:!!done});
+      return matchRequest(`/api/bytesschema/${shift.id}/done`,{done:!!done},options);
     });
   }
   return {withReadSnapshot,invalidateReads,getMatchViewSnapshot,listPlayers,listCoaches,listStaff,listPools,getPool,listPoolTeamMatchConfigs,getPoolTeamMatchConfig,getPlayersOnField,getLineup,listUsedPlayersInPool,listShiftSchema,listGoalieStats,listPlayerMatchStats,listPoolSelectionStats,listPlayerCoachMap,
