@@ -43,7 +43,7 @@ window.DB = (() => {
     pending.then(clear,clear);
     return pending;
   }
-  async function loadRows(table, team = null, personalTeamRead = false,scope={}) {
+  async function loadRows(table, team = null, personalTeamRead = false,scope={},signal) {
     let all=[],page=1;
     const scoped = personalTeamRead && (
       scopedRosterEnabled() || scopedCollectionsEnabled() ||
@@ -59,7 +59,7 @@ window.DB = (() => {
         : collectionReadOptions(table, team);
     while (true) {
       const filter=Object.entries(scope).map(([key,value])=>encodeURIComponent(key)+'='+encodeURIComponent(value)).join('&');
-      const response=await fetch(`${API}/api/${table}?page=${page}&size=200${scoped.suffix}${filter?'&'+filter:''}`,{cache:'no-store',headers:scoped.headers});
+      const response=await fetch(`${API}/api/${table}?page=${page}&size=200${scoped.suffix}${filter?'&'+filter:''}`,{cache:'no-store',headers:scoped.headers,...(signal?{signal}:{})});
       if (!response.ok) throw new Error(`API-fel för ${table}: ${response.status}`);
       const data=await response.json();
       if (!data.ok || !Array.isArray(data.results)) throw new Error(`Ogiltigt API-svar för ${table}`);
@@ -68,7 +68,7 @@ window.DB = (() => {
       if (++page > 100) throw new Error('För många sidor i API-svaret');
     }
   }
-  const teamId=async()=>{const selected='NSK Team 18';if(!window.Auth?.getToken?.() && (scopedRosterEnabled() || scopedCollectionsEnabled() || window.APP_CONFIG?.REQUIRE_SCOPED_TEAM_READS === true))throw new Error('Personlig inloggning krävs för NSK Team 18');const matches=(await rows('lag', null, true)).filter(r=>r.Namn===selected && String(r['Säsong'])==='2026');if(matches.length!==1)throw new Error('Lagkopplingen kunde inte verifieras');return matches[0].id};
+  const teamId=async(readRows=rows)=>{const selected='NSK Team 18';if(!window.Auth?.getToken?.() && (scopedRosterEnabled() || scopedCollectionsEnabled() || window.APP_CONFIG?.REQUIRE_SCOPED_TEAM_READS === true))throw new Error('Personlig inloggning krävs för NSK Team 18');const matches=(await readRows('lag', null, true)).filter(r=>r.Namn===selected && String(r['Säsong'])==='2026');if(matches.length!==1)throw new Error('Lagkopplingen kunde inte verifieras');return matches[0].id};
   async function listPlayers(){const t=await teamId();return (await rows('spelare',t)).filter(r=>linked(r.Lag).includes(t)).map(r=>({id:r.id,full_name:r.Namn,team_id:t})).sort((a,b)=>a.full_name.localeCompare(b.full_name,'sv'))}
   async function listCoaches(){const t=await teamId();return (await rows('tranare',t)).filter(r=>linked(r.Lag).includes(t)).map(r=>({id:r.id,full_name:r.Namn,team_id:t})).sort((a,b)=>a.full_name.localeCompare(b.full_name,'sv'))}
   // New protected staff writes use Swedish role names, while existing UI selectors use stable English keys.
@@ -142,7 +142,11 @@ window.DB = (() => {
     ).map(r=>num(r['Person-ID'])).filter(Boolean))];
   }
   const normalizeMatchShifts=(shifts,poolId,lagNo,matchNo)=>shifts.filter(r=>first(r.Poolspel)==id(poolId)&&num(r.Lagnummer)==lagNo&&num(r.Matchnummer)==matchNo).map(r=>({id:r.id,pool_id:id(poolId),lag_no:num(r.Lagnummer),match_no:num(r.Matchnummer),shift_no:num(r.Bytenummer),period_no:num(r.Periodnummer),time_left:r['Tid kvar']||'',players_json:linked(r['Spelare på plan']),done:!!r.Genomfört})).sort((a,b)=>a.shift_no-b.shift_no);
-  async function listShiftSchema(poolId,lagNo,matchNo){return normalizeMatchShifts(await rows('bytesschema',await teamId(),false,{pool_id:poolId,lag_no:lagNo,match_no:matchNo}),poolId,lagNo,matchNo)}
+  async function listShiftSchema(poolId,lagNo,matchNo,{fresh=false,timeoutMs}={}){
+    const signal=timeoutMs&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(timeoutMs):undefined;
+    const read=fresh?(table,team,personal,scope)=>loadRows(table,team,personal,scope,signal):rows;
+    return normalizeMatchShifts(await read('bytesschema',await teamId(read),false,{pool_id:poolId,lag_no:lagNo,match_no:matchNo}),poolId,lagNo,matchNo);
+  }
   let matchSnapshotUnavailableUntil=0;
   async function getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool=true,timeoutMs}={}){
     const token=window.Auth?.getToken?.(), activeTeam=window.Auth?.activeTeam?.();
