@@ -302,3 +302,24 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
  html[data-nsk-theme="arena"] body.login-page{overflow-x:hidden;overflow-y:auto}
  html[data-nsk-theme="arena"] body.login-page .login-shell{max-height:none}
 }
+
+/* Same compact match context in the two planning views. */
+@media screen{
+ html[data-nsk-theme="arena"] .nsk-active-match{
+  position:sticky;top:0;z-index:5;margin:0 0 12px;padding:8px 12px;border:1px solid var(--arena-border);
+  border-radius:9px;background:var(--arena-surface);color:var(--arena-text);
+  font-size:.88rem;font-weight:750;line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+ }
+ .nsk-active-match:empty{display:none}
+ html[data-nsk-theme="arena"] #matchButtons [aria-pressed="true"]::after{content:" · Vald";font-size:.77em}
+ .nsk-pool-match-line:has(.nsk-match-readiness:not([hidden])){grid-template-columns:5rem 6rem minmax(0,1fr) max-content}
+ .nsk-match-readiness{justify-self:start;border-radius:20px;padding:3px 8px;border:1px solid var(--arena-border,#536278);font-size:.76rem;line-height:1.2;font-weight:750;color:#c9d6e5;text-wrap:pretty}
+ .nsk-match-readiness[data-state="ready"]{background:#193631;color:#b9f1dc;border-color:#487362}
+ .nsk-match-readiness[data-state="missing"]{background:#3a3123;color:#ffdd9c;border-color:#7b6339}
+ .nsk-match-readiness[data-state="done"]{background:#243148;color:#d2e3ff;border-color:#5a7193}
+}
+@media screen and (max-width:680px){
+ .nsk-pool-match-line:has(.nsk-match-readiness:not([hidden])){grid-template-columns:5rem minmax(0,1fr);gap:4px 8px}
+ .nsk-pool-match-line:has(.nsk-match-readiness:not([hidden])) .nsk-pool-match-opponent,.nsk-match-readiness{grid-column:1/-1}
+}
+@media print{.nsk-active-match,.nsk-match-readiness{display:none!important}}
