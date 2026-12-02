@@ -407,12 +407,26 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
 @media print{.matchview-controls{display:none!important}}
 
 @media screen{
- .arena-bottom.has-team-chat{grid-template-columns:repeat(5,minmax(0,1fr));gap:0}
- .arena-bottom.has-team-chat>a,.arena-bottom.has-team-chat .arena-more>summary{position:relative;font-size:clamp(.65rem,2.7vw,.74rem);text-align:center;line-height:1.15;overflow-wrap:anywhere}
- nav a[href="../chatt/"]{position:relative}
  .nsk-chat-badge{display:inline-grid;place-items:center;min-width:16px;min-height:16px;padding:1px 4px;margin-left:4px;border-radius:20px;background:#d52342;color:white;font-size:.67rem;font-weight:800;line-height:1}
- .arena-bottom .nsk-chat-badge{position:absolute;top:3px;left:calc(50% + 6px);margin:0}
  .nsk-chat-toast{position:fixed;z-index:1100;right:12px;bottom:calc(94px + env(safe-area-inset-bottom,0px));border-radius:8px;background:#21374e;border:1px solid #7690aa;box-shadow:0 6px 24px #0007}
  .nsk-chat-toast>a{display:flex;align-items:center;min-height:44px;padding:8px 13px;color:white;font-weight:700}
  html.nsk-keyboard-open .nsk-chat-toast{display:none}
+}
+
+@media screen{
+ html[data-nsk-theme="arena"] .arena-quick-actions{
+  position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);
+  display:grid;gap:4px;justify-items:stretch;width:72px
+ }
+ html[data-nsk-theme="arena"] body .arena-quick-actions .arena-codes-button{position:static;transform:none;width:100%;margin:0}
+ html[data-nsk-theme="arena"] .arena-chat-button{
+  min-height:44px;display:flex;align-items:center;justify-content:center;gap:3px;
+  padding:4px;border:1px solid #536d86;border-radius:9px;background:#1a2e42;
+  color:#f4f6fa;font-size:13px;font-weight:700;text-decoration:none
+ }
+ .arena-chat-button .nsk-chat-badge{margin-left:0}
+}
+@media screen and (orientation:landscape) and (max-width:960px) and (max-height:500px) and (hover:none) and (pointer:coarse){
+ html[data-nsk-theme="arena"] body.nsk-shell .arena-brand:has(.arena-quick-actions),
+ html[data-nsk-theme="arena"] body .arena-brand:has(.arena-quick-actions){min-height:100px}
 }

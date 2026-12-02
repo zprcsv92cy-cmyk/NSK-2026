@@ -4,7 +4,7 @@
     ['startsida','Kalender'],['truppen','Truppen'],['traningsgrupper','Träningsplanering'],
     ['ovningsarkiv','Övningsarkiv'],['cupplanerare','Cupplanerare'],['ritverktyg','Ritverktyg'],
     ['skapapoolspel','Skapa poolspel'],['malvaktsstatistik','Statistik'],
-    ['materialforvaltare','Materialförvaltare'],['chatt','Lagchatt'],['mittkonto','Mitt konto']
+    ['materialforvaltare','Materialförvaltare'],['mittkonto','Mitt konto']
   ];
 
   // Account-scoped cache holds only presentation settings, never credentials.
@@ -73,18 +73,13 @@
   }
   function paintMenu(){
    const old=document.querySelector('.arena-bottom');if(!old)return;
-   const signature=JSON.stringify([normalizeMenu(menuState.shortcuts),menuChoices(),currentPage,!!chatAllowed()]);if(old.dataset.menuSignature===signature)return;
+   const signature=JSON.stringify([normalizeMenu(menuState.shortcuts),menuChoices(),currentPage]);if(old.dataset.menuSignature===signature)return;
    const bottom=document.createElement('nav');bottom.className='arena-bottom';bottom.dataset.menuSignature=signature;bottom.setAttribute('aria-label','Huvudnavigation');
    const shortcuts=normalizeMenu(menuState.shortcuts);
    for(const slug of shortcuts){const link=document.createElement('a');link.href='../'+slug+'/';link.innerHTML='<span aria-hidden="true">'+svgIcon(menuIcons[slug])+'</span>';link.append(document.createTextNode(menuLabels[slug]));if(slug===currentPage){link.className='active';link.setAttribute('aria-current','page');}bottom.append(link);}
-   if(chatAllowed()){
-    bottom.classList.add('has-team-chat');
-    const chat=document.createElement('a');chat.href='../chatt/';chat.innerHTML='<span aria-hidden="true"><svg class="arena-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8m-8 3h6"/></svg></span>Chatt';
-    if(currentPage==='chatt'){chat.className='active';chat.setAttribute('aria-current','page');}bottom.append(chat);
-   }
    const more=document.createElement('details');more.className='arena-more';const summary=document.createElement('summary');summary.innerHTML='<span aria-hidden="true">•••</span>Mer';more.append(summary);
    const list=document.createElement('div');list.className='arena-more-menu';
-   for(const [slug,label] of entries.concat(menuChoices().includes('anvandare')?[['anvandare','Användare']]:[])){if(shortcuts.includes(slug)||slug==='skapapoolspel'||slug==='chatt')continue;const link=document.createElement('a');link.href='../'+slug+'/';link.textContent=label;if(slug===currentPage){link.className='active';link.setAttribute('aria-current','page');summary.classList.add('active');}list.append(link);}
+   for(const [slug,label] of entries.concat(menuChoices().includes('anvandare')?[['anvandare','Användare']]:[])){if(shortcuts.includes(slug)||slug==='skapapoolspel')continue;const link=document.createElement('a');link.href='../'+slug+'/';link.textContent=label;if(slug===currentPage){link.className='active';link.setAttribute('aria-current','page');summary.classList.add('active');}list.append(link);}
    more.append(list);bottom.append(more);old.replaceWith(bottom);paintChatUnread();
   }
   function mountMenuEditor(){
@@ -244,7 +239,12 @@
     const close=document.createElement('button');close.type='button';close.textContent='Stäng';close.addEventListener('click',()=>dialog.close());
     dialog.append(title,label,code,teamLabel,teamCode,close);button.addEventListener('click',()=>dialog.showModal());
     dialog.addEventListener('click',event=>{if(event.target===dialog){const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();}});
-    brand.append(button);document.body.append(dialog);
+    if(chatAllowed()){
+      const actions=document.createElement('div');actions.className='arena-quick-actions no-print';
+      const chat=document.createElement('a');chat.id='arenaChat';chat.className='arena-chat-button';chat.href='../chatt/';chat.textContent='Chatt';
+      actions.append(button,chat);brand.append(actions);
+    }else brand.append(button);
+    document.body.append(dialog);
   }
   async function render() {
     const nav = document.querySelector('nav.mainmenu');
@@ -267,7 +267,6 @@
     try { if(window.Auth){await window.Auth.init();if(window.Auth.getSession()?.permissions?.includes('users:manage'))visibleEntries.push(['anvandare','Användare']);} }catch{}
     mountCodes();
     for (const [slug,label] of visibleEntries) {
-      if(slug==='chatt'&&!chatAllowed())continue;
       const a = document.createElement('a');
       a.href = '../' + slug + '/' + (slug==='skapapoolspel'?'?new=1':'');
       a.textContent = label;
