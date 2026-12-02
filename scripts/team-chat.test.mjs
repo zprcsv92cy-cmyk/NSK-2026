@@ -88,3 +88,25 @@ test('push subscriptions are opt-in, scoped to approved push providers, and remo
  await call('logout','POST',f.tokens.user,{chat_push_endpoint:endpoint});
  assert.equal(await f.db.prepare('SELECT endpoint FROM auth_team_chat_push WHERE endpoint=?').bind(endpoint).first(),null);
 });
+test('push delivery encrypts the opted-in device payload and never uses an unauthorized destination',async t=>{
+ const f=await setup(t);
+ const {sendTeamChatPush}=await import('../worker/team-chat-push.js');
+ const userKeys=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
+ const keys=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+ const jwk=await crypto.subtle.exportKey('jwk',keys.privateKey);
+ const publicKey=Buffer.from(await crypto.subtle.exportKey('raw',keys.publicKey)).toString('base64url');
+ const p256dh=Buffer.from(await crypto.subtle.exportKey('raw',userKeys.publicKey)).toString('base64url');
+ const endpoint='https://web.push.apple.com/synthetic-encryption-test';
+ const auth=Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
+ for(const [uri,id] of [[endpoint,f.user],['https://arbitrary.invalid/',f.user],['https://web.push.apple.com/test-sender',f.root]]){
+  await f.db.prepare('INSERT INTO auth_team_chat_push(endpoint,user_id,p256dh,auth,show_text) VALUES(?,?,?,?,?)').bind(uri,id,p256dh,auth,1).run();
+ }
+ const requests=[];await sendTeamChatPush({...f.env,NSK_CHAT_PUSH_PUBLIC_KEY:publicKey,NSK_CHAT_PUSH_PRIVATE_KEY:jwk.d},f.root,{text:'Privat testtext'},async(url,params)=>{
+  requests.push(url);const headers=new Headers(params.headers);
+  assert.equal(headers.get('content-encoding'),'aes128gcm');
+  assert.match(headers.get('authorization'),/^vapid /);
+  assert(!Buffer.from(params.body).includes(Buffer.from('Privat testtext')));
+  return new Response(null,{status:201});
+ });
+ assert.deepEqual(requests,[endpoint]);
+});
