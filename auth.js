@@ -21,13 +21,20 @@
     const current=token();
     if (!base || !current) { clear(); return null; }
     try {
-      const response = await fetch(base + '/api/auth/me', {
-        headers: { Authorization: 'Bearer ' + current }, cache: 'no-store', credentials: 'omit', signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined
-      });
+      const shared = window.NSKPendingPageIdentity?.(base,current);
+      let ok,data;
+      if(shared){
+        ({ok,data}=await shared);
+      }else{
+        const response = await fetch(base + '/api/auth/me', {
+          headers: { Authorization: 'Bearer ' + current }, cache: 'no-store', credentials: 'omit', signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined
+        });
+        if(token()!==current)return null;
+        ok=response.ok;
+        if(ok)data=await response.json();
+      }
       if(token()!==current)return null;
-      if (!response.ok) { clear(); return null; }
-      const data = await response.json();
-      if(token()!==current)return null;
+      if (!ok) { clear(); return null; }
       if (!data?.user || !Array.isArray(data.memberships) || !Array.isArray(data.permissions)) {
         clear(); return null;
       }
