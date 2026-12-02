@@ -1801,10 +1801,10 @@ window.NSK2App = (() => {
     }
   }
 
-  async function validateUniquePlayersPerMatch(poolId, lagNo, matchNo, goalieId, playerIds) {
-    if (typeof DB?.listPoolTeamMatchConfigs !== "function") return "";
+  async function validateUniquePlayersPerMatch(poolId, lagNo, matchNo, goalieId, playerIds, knownConfigs) {
+    if (!knownConfigs && typeof DB?.listPoolTeamMatchConfigs !== "function") return "";
 
-    const rows = await DB.listPoolTeamMatchConfigs(poolId);
+    const rows = knownConfigs ?? await DB.listPoolTeamMatchConfigs(poolId);
     const otherTeams = rows.filter(row =>
       String(row.match_no) === String(matchNo) &&
       String(row.lag_no) !== String(lagNo)
@@ -2031,18 +2031,20 @@ window.NSK2App = (() => {
       message("lineupMsg", "Matchinfo sparas separat. Fyll alla spelarplatser innan du går vidare."); return;
     }
     try {
-      // Independent preflight reads can run together; do not write until both
-      // player conflicts and completed shifts have been checked.
+      // Reuse the fresh, authorized match snapshot; never reuse an editor's
+      // stale base as validation input. The Worker still compares the original
+      // edit base before writing, independently of these display/preflight reads.
+      const latest=DB.getMatchViewSnapshot ? await DB.getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool:false}) : null;
       const [poolConflict, played] = await Promise.all([
-        validateUniquePlayersPerMatch(poolId, lagNo, matchNo, goalie, selectedPlayers),
-        DB.listShiftSchema ? DB.listShiftSchema(poolId,lagNo,matchNo) : Promise.resolve([])
+        validateUniquePlayersPerMatch(poolId, lagNo, matchNo, goalie, selectedPlayers, latest?.configs),
+        latest ? latest.shifts : DB.listShiftSchema ? DB.listShiftSchema(poolId,lagNo,matchNo) : Promise.resolve([])
       ]);
       if (poolConflict) { lineupIncomplete=true;message("lineupMsg", poolConflict); return; }
       // Do not update controls after an asynchronous wait: another match may be open.
       // Spara de tränare som faktiskt markerats, inte en ny automatisk beräkning.
       const coachIds = [...new Set(snapshot.coachIds)];
       if(played.some(r=>r.done)){
-        const current=await DB.getPoolTeamMatchConfig(poolId,lagNo,matchNo),entries=current?.id?await DB.getLineup(current.id):[];
+        const current=latest ? latest.config : await DB.getPoolTeamMatchConfig(poolId,lagNo,matchNo),entries=current?.id?await DB.getLineup(current.id):[];
         const ids=entries.filter(r=>r.person_type==='player').sort((a,b)=>a.sort_order-b.sort_order).map(r=>String(r.person_id));
         if(String(current?.goalie_player_id)!==String(goalie)||JSON.stringify(ids)!==JSON.stringify(selectedPlayers))throw Error('Matchen har genomförda byten. Uppställningen är låst.');
         const saved=await DB.saveMatchInfo({pool_id:Number(poolId),lag_no:Number(lagNo),match_no:Number(matchNo),start_time:snapshot.startTime,opponent:snapshot.opponent,plan:snapshot.plan,base:expected});if(saved?.base)lineupBases.set(baseKey,saved.base);lineupSaveFailed=false;message('appError','');message('lineupMsg','Matchinfo sparad. Spelarna är låsta efter matchstart.');return;
@@ -2061,6 +2063,7 @@ window.NSK2App = (() => {
       if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,played,firstMatchPool ? await firstMatchPool : undefined);else if(played.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
       lineupSaveFailed=false;
       if(firstMatchPool){
+        // Re-read the plan after the shift write to see any new match settings.
         const [pool, savedPlan]=await Promise.all([
           firstMatchPool,
           DB.listPoolMatchPlan?DB.listPoolMatchPlan(poolId):Promise.resolve(null)
@@ -2071,7 +2074,7 @@ window.NSK2App = (() => {
         // so a failed save stops propagation without racing later match updates.
         for(let offset=0;offset<remainingMatches.length;offset+=3){
           const batch=remainingMatches.slice(offset,offset+3);
-          const prepared=await Promise.all(batch.map(async item=>{
+          const prepare=()=>Promise.all(batch.map(async item=>{
             const n=Number(item.match_no);
             const [target,shifts]=await Promise.all([
               DB.getPoolTeamMatchConfig(poolId,lagNo,n),
@@ -2081,6 +2084,7 @@ window.NSK2App = (() => {
             const existing=target?.id?await DB.getLineup(target.id):[];
             return {n,target,shifts,existing};
           }));
+          const prepared=await (DB.withReadSnapshot?DB.withReadSnapshot(prepare):prepare());
           for(const {n,target,shifts,existing,skip} of prepared){
           // Completed shifts must never be overwritten by lineup inheritance.
           if(skip)continue;

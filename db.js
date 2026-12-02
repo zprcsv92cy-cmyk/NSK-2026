@@ -144,7 +144,7 @@ window.DB = (() => {
   const normalizeMatchShifts=(shifts,poolId,lagNo,matchNo)=>shifts.filter(r=>first(r.Poolspel)==id(poolId)&&num(r.Lagnummer)==lagNo&&num(r.Matchnummer)==matchNo).map(r=>({id:r.id,pool_id:id(poolId),lag_no:num(r.Lagnummer),match_no:num(r.Matchnummer),shift_no:num(r.Bytenummer),period_no:num(r.Periodnummer),time_left:r['Tid kvar']||'',players_json:linked(r['Spelare på plan']),done:!!r.Genomfört})).sort((a,b)=>a.shift_no-b.shift_no);
   async function listShiftSchema(poolId,lagNo,matchNo){return normalizeMatchShifts(await rows('bytesschema',await teamId(),false,{pool_id:poolId,lag_no:lagNo,match_no:matchNo}),poolId,lagNo,matchNo)}
   let matchSnapshotUnavailableUntil=0;
-  async function getMatchViewSnapshot(poolId,lagNo,matchNo){
+  async function getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool=true}={}){
     const token=window.Auth?.getToken?.(), activeTeam=window.Auth?.activeTeam?.();
     const assertSession=()=>{
       if(window.Auth?.getToken?.()!==token||window.Auth?.activeTeam?.()!==activeTeam)
@@ -153,7 +153,7 @@ window.DB = (() => {
     const selectConfig=configs=>configs.find(r=>r.lag_no==lagNo&&r.match_no==matchNo)||null;
     const fallback=async()=>{
       const [shifts,configs,pool]=await Promise.all([
-        listShiftSchema(poolId,lagNo,matchNo),listPoolTeamMatchConfigs(poolId),getPool(poolId)
+        listShiftSchema(poolId,lagNo,matchNo),listPoolTeamMatchConfigs(poolId),includePool?getPool(poolId):null
       ]);
       assertSession();
       return {shifts,config:selectConfig(configs),configs,pool};
@@ -162,7 +162,7 @@ window.DB = (() => {
       return fallback();
     if(!token)throw Error('Personlig inloggning och lagval krävs för poolspel och matcher');
     const query=new URLSearchParams({pool_id:poolId,lag_no:lagNo,match_no:matchNo});
-    if(window.APP_CONFIG?.POOL_REMOVAL_STATE_ENABLED===true)query.set('pool_state','1');
+    if(includePool&&window.APP_CONFIG?.POOL_REMOVAL_STATE_ENABLED===true)query.set('pool_state','1');
     const response=await fetch(API+'/api/match-view-snapshot?'+query,{cache:'no-store',headers:{Authorization:'Bearer '+token}});
     const unsupported=response.status===404||response.status===403&&
       (await response.clone().json().catch(()=>null))?.error==='Behörighetskontrollerad läsning krävs';
@@ -181,7 +181,7 @@ window.DB = (() => {
     return {
       shifts:normalizeMatchShifts(data.shifts,poolId,lagNo,matchNo),
       config:selectConfig(configs),configs,
-      pool:data.pool===null?null:normalizePool(data.pool,data.teamId,data.poolState)
+      pool:!includePool||data.pool===null?null:normalizePool(data.pool,data.teamId,data.poolState)
     };
   }
   // Målvaktsstatistik härleds från sparade matchkonfigurationer.
