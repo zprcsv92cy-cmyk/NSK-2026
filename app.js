@@ -597,7 +597,7 @@ window.NSK2App = (() => {
           </div>` : "";
 
         return `
-          <details class="nsk-pool-row" data-view-key="pool:${poolId}" data-view-revision="${esc(JSON.stringify([p,matchSummaries.get(String(p.id))]))}" data-pool-date="${esc(poolDay(p))}" data-pool-finished="${isArchived(p)}">
+          <details class="nsk-pool-row" data-view-key="pool:${poolId}" data-readiness-pool="${poolId}" data-view-revision="${esc(JSON.stringify([p,matchSummaries.get(String(p.id))]))}" data-pool-date="${esc(poolDay(p))}" data-pool-finished="${isArchived(p)}">
             <summary class="nsk-pool-summary">
               <span class="nsk-pool-name">${esc([nskPoolWeekday(poolDay(p)),p.place || "Ort",p.pool_date || "Datum"].filter(Boolean).join(" • "))}${p.removed?'<small class="small" data-pool-removed> · Borttagen</small>':''}</span>
               <span class="nsk-pool-hall" data-pool-hall-id="${poolId}" data-gathering="${esc(gathering)}">${esc([p.hall,gathering].filter(Boolean).join(" • "))}</span>
@@ -611,7 +611,7 @@ window.NSK2App = (() => {
                 matches=matches.filter(m=>m.lag_no<=teams&&m.match_no<=Number(p.matches));
                 return `<div class="nsk-pool-match-summary">${heading}${matches.length?[...new Set(matches.map(m=>Number(m.lag_no)||1))].sort((a,b)=>a-b).map(lagNo=>
                   `<div class="nsk-pool-match-team"><strong>Lag ${esc(lagNo)}</strong>${matches.filter(m=>(Number(m.lag_no)||1)===lagNo).map(m=>
-                    `<div class="small nsk-pool-match-line"><span class="nsk-pool-match-number">Match ${esc(m.match_no)}</span> <span class="nsk-pool-match-time">${esc(!m.start_time||String(m.start_time).slice(0,5)==='00:00'?'Tid ej angiven':String(m.start_time).slice(0,5))}</span> <span class="nsk-pool-match-opponent">${esc(m.opponent||'Motståndare saknas')}</span></div>`
+                    `<div class="small nsk-pool-match-line"><span class="nsk-pool-match-number">Match ${esc(m.match_no)}</span> <span class="nsk-pool-match-time">${esc(!m.start_time||String(m.start_time).slice(0,5)==='00:00'?'Tid ej angiven':String(m.start_time).slice(0,5))}</span> <span class="nsk-pool-match-opponent">${esc(m.opponent||'Motståndare saknas')}</span><span class="nsk-match-readiness" data-readiness-lag="${esc(lagNo)}" data-readiness-match="${esc(m.match_no)}" hidden></span></div>`
                   ).join('')}</div>`
                 ).join(''):'<p class="small">Inga matchuppgifter sparade ännu.</p>'}</div>`;
               })()}
@@ -1080,8 +1080,9 @@ window.NSK2App = (() => {
     sessionStorage.setItem('nsk2_match_no',String(matchNo));
     sessionStorage.setItem('nsk2_lineup_match_'+sessionStorage.getItem('nsk2_pool_id')+'_'+(sessionStorage.getItem('nsk2_lag_nr')||'1'),String(matchNo));
     document.querySelectorAll(".match-btn").forEach((btn) => {
-      if (btn.dataset.matchNo === String(matchNo)) btn.classList.add("active-team-btn");
-      else btn.classList.remove("active-team-btn");
+      const selected=btn.dataset.matchNo===String(matchNo);
+      btn.classList.toggle("active-team-btn",selected);
+      btn.setAttribute("aria-pressed",String(selected));
     });
   }
 
@@ -1486,7 +1487,11 @@ window.NSK2App = (() => {
     const startTime = byId("lineupStartTime");
     if (startTime && !startTime.dataset.bound) {
       startTime.dataset.bound = "1";
-      startTime.addEventListener("change", () => queueAutoSaveLineup());
+      startTime.addEventListener("change", () => {
+        const lag=sessionStorage.getItem('nsk2_lag_nr')||'1',match=byId('lineupMatch')?.value||'1';
+        setText('activeMatchContext',`Lag ${lag} · Match ${match} · ${startTime.value||'Ingen starttid'}`);
+        queueAutoSaveLineup();
+      });
     }
 
     const opponent = byId("lineupOpponent");
@@ -1648,6 +1653,8 @@ window.NSK2App = (() => {
 
     const title = byId("laguppstallningTitle");
     if (title) title.textContent = `Lag ${lagNo} • Match ${matchNo}`;
+    setText('activeMatchContext',poolId?`Lag ${lagNo} · Match ${matchNo} · Hämtar starttid…`:'');
+
 
     const fromCreate = sessionStorage.getItem("nsk2_lineup_from_create") === "1";
     if(fromCreate)sessionStorage.removeItem('nsk2_lineup_from_create');
@@ -1687,7 +1694,9 @@ window.NSK2App = (() => {
           importedMatch=schedule.matches[index]||null;
         }
       }catch{}
-      if (byId("lineupStartTime")) byId("lineupStartTime").value = rowCurrent?.start_time || importedMatch?.startTime || "";
+      const start=rowCurrent?.start_time||importedMatch?.startTime||'';
+      if(byId("lineupStartTime"))byId("lineupStartTime").value=start;
+      setText('activeMatchContext',`Lag ${lagNo} · Match ${matchNo} · ${start?String(start).slice(0,5):'Ingen starttid'}`);
       if (byId("lineupOpponent")) byId("lineupOpponent").value = rowCurrent?.opponent || importedMatch?.opponent || "";
       if (byId("lineupPlan")) byId("lineupPlan").value = rowCurrent?.plan || "Plan 1";
       if (byId("lineupPlayerCount")) {
@@ -1806,7 +1815,7 @@ window.NSK2App = (() => {
       // Do not auto-save when merely opening another match. Save on user changes.
 
     } catch (err) {
-      if(selectedNow()){window.__nskLineupLoading=false;window.__nskLineupLoadFailed=true;loading(false);updateLineupEditControls();setText("appError", err?.message || String(err));}
+      if(selectedNow()){setText('activeMatchContext',`Lag ${lagNo} · Match ${matchNo} · Matchinfo kunde inte hämtas`);window.__nskLineupLoading=false;window.__nskLineupLoadFailed=true;loading(false);updateLineupEditControls();setText("appError", err?.message || String(err));}
     }
   }
 
@@ -2626,6 +2635,7 @@ window.NSK2App = (() => {
     setActiveShiftMatchButton(matchNo);
     setText('bytesschemaTitle', `Match ${matchNo} • Lag ${lagNo}`);
     setText('shiftHeaderMain', `Match ${matchNo} • Lag ${lagNo}`);
+    if(!shiftBackgroundRefresh)setText('activeMatchContext',`Lag ${lagNo} · Match ${matchNo} · Hämtar starttid…`);
     if(!shiftBackgroundRefresh){
     for (const field of ['shiftStart','shiftDate','shiftOpponent','shiftPlan','shiftGoalieName','shiftCoachNames','shiftEquipmentName']) setText(field,'—');
     setText('matchReadiness','Hämtar matchens uppgifter…');
@@ -2635,7 +2645,7 @@ window.NSK2App = (() => {
     const materialLoad=DB.getPoolMaterial?DB.getPoolMaterial(poolId).then(data=>({data}),error=>({error})):Promise.resolve({data:{name:'—'}});
     let loaded;
     try{loaded=await Promise.all([shiftViewLoad,getPlayersCached()]);}
-    catch(error){if(isCurrent()){wrap?.setAttribute('aria-busy','false');if(wrap)wrap.innerHTML='<p>Bytena kunde inte hämtas.</p><button type="button" id="retryShiftLoad">Försök igen</button>';byId('retryShiftLoad')?.addEventListener('click',()=>void renderShiftSchema());setText('appError',error.message==='Failed to fetch'?'Anslutningen till servern misslyckades. Försök igen.':error.message);}return;}
+    catch(error){if(isCurrent()){setText('activeMatchContext',`Lag ${lagNo} · Match ${matchNo} · Matchinfo kunde inte hämtas`);wrap?.setAttribute('aria-busy','false');if(wrap)wrap.innerHTML='<p>Bytena kunde inte hämtas.</p><button type="button" id="retryShiftLoad">Försök igen</button>';byId('retryShiftLoad')?.addEventListener('click',()=>void renderShiftSchema());setText('appError',error.message==='Failed to fetch'?'Anslutningen till servern misslyckades. Försök igen.':error.message);}return;}
     if(!isCurrent())return;
     const [{pool,config:row,shifts:rows},players]=loaded;
     shiftStructure=shiftStructureOf(rows);
@@ -2661,6 +2671,7 @@ window.NSK2App = (() => {
     setText("bytesschemaTitle", title);
     setText("shiftHeaderMain", title);
     setText("shiftStart", row?.start_time || "—");
+    setText('activeMatchContext',`Lag ${lagNo} · Match ${matchNo} · ${row?.start_time?String(row.start_time).slice(0,5):'Ingen starttid'}`);
     setText("shiftDate", pool?.pool_date || "—");
     setText("shiftOpponent", row?.opponent || "—");
     setText("shiftPlan", row?.plan || "—");

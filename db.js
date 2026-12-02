@@ -201,6 +201,23 @@ window.DB = (() => {
     return grouped;
   }
 
+  async function readCalendarMatchReadiness(poolId){
+    if(!positive(poolId))throw Error('Ogiltigt poolspel');
+    const token=window.Auth?.getToken?.(),club=window.Auth?.activeTeam?.();
+    const pool=await getPool(poolId);
+    if(!pool||pool.active===false||pool.removed||pool.deleting)return {pool,configs:[],shifts:[]};
+    const team=await teamId();
+    const [configs,shifts]=await Promise.all([
+      rows('matchkonfiguration',team,false,{pool_id:Number(poolId)}),
+      rows('bytesschema',team,false,{pool_id:Number(poolId)})
+    ]);
+    if(token!==window.Auth?.getToken?.()||club!==window.Auth?.activeTeam?.())throw Error('Inloggningen eller lagvalet ändrades.');
+    return {pool,configs:normalizeMatchConfigs(configs,poolId),shifts:shifts.filter(r=>first(r.Poolspel)===Number(poolId)).map(r=>({
+      lag_no:num(r.Lagnummer),match_no:num(r.Matchnummer),shift_no:num(r.Bytenummer),period_no:num(r.Periodnummer),
+      time_left:r['Tid kvar']||'',players_json:linked(r['Spelare på plan']),done:r.Genomfört===true
+    }))};
+  }
+
   async function getPoolTeamMatchConfig(poolId,lagNo,matchNo){return (await listPoolTeamMatchConfigs(poolId)).find(r=>r.lag_no==lagNo&&r.match_no==matchNo)||null}
   async function getPlayersOnField(poolId,lagNo,matchNo){const [players,configs]=await Promise.all([listPlayers(),listPoolTeamMatchConfigs(poolId)]);const row=configs.find(r=>r.lag_no==lagNo&&r.match_no==matchNo)||configs.find(r=>r.lag_no==lagNo&&r.match_no===1);return row?.players_on_field?.length?players.filter(p=>row.players_on_field.includes(p.id)):players}
   async function getLineup(matchConfigId){return (await rows('laguppstallningar',await teamId(),false,{match_config_id:matchConfigId})).filter(r=>first(r.Matchkonfiguration)==id(matchConfigId)).map(r=>({id:r.id,pool_id:first(r.Poolspel),match_config_id:id(matchConfigId),person_type:(typeof r.Persontyp==='object'?r.Persontyp?.value:r.Persontyp)==='Spelare'?'player':(typeof r.Persontyp==='object'?r.Persontyp?.value:r.Persontyp)==='Tränare'?'coach':null,person_id:num(r['Person-ID']),sort_order:num(r.Sorteringsordning)})).filter(r=>r.person_id&&r.person_type).sort((a,b)=>a.sort_order-b.sort_order)}
@@ -487,5 +504,5 @@ window.DB = (() => {
   }
   return {withReadSnapshot,invalidateReads,getMatchViewSnapshot,listPlayers,listCoaches,listStaff,listPools,getPool,listPoolTeamMatchConfigs,getPoolTeamMatchConfig,getPlayersOnField,getLineup,listUsedPlayersInPool,listShiftSchema,listGoalieStats,listPlayerMatchStats,listPoolSelectionStats,listPlayerCoachMap,
     addPlayer,updatePlayer,deletePlayer:rowId=>serialWrite(()=>adminRequest(`/api/spelare/${encodeURIComponent(rowId)}`,'DELETE',{})),addCoach,updateCoach,deleteCoach:rowId=>serialWrite(()=>adminRequest(`/api/tranare/${encodeURIComponent(rowId)}`,'DELETE',{})),addEquipmentCoach,addStaff:(role,name)=>writeStaff('POST',role,null,name),updateStaff:(role,rowId,name)=>writeStaff('PATCH',role,rowId,name),deleteStaff:(role,rowId)=>writeStaff('DELETE',role,rowId,''),updatePoolTeams,addPool,updatePool,updatePoolActive,deletePool:async rowId=>{for(let i=0;i<100;i++){const result=await adminRequest('/api/poolspel/'+encodeURIComponent(rowId),'DELETE',{});if(result.deleted)return result;}throw Error('Raderingen behöver fortsätta. Tryck Ta bort igen.');},
-    lineupBase,retimeShiftSchema,getPoolMaterial,savePoolMaterial,assertMatchReady,listPoolMatchPlan,saveMatchInfo,saveFullLineup:window.APP_CONFIG?.POOL_FLOW_ENABLED===true?saveFullLineup:undefined,listPoolMatchSummaries,saveCalendarMatchSchedule,savePoolTeamMatchConfig,saveLineup,getCoachSelection,saveCoachSelection,saveShiftSchema,deleteShiftSchema,setShiftDone,savePlayerCoachMap:failWrite,subscribeTruppen:async()=>({unsubscribe(){}})};
+    lineupBase,retimeShiftSchema,getPoolMaterial,savePoolMaterial,assertMatchReady,listPoolMatchPlan,saveMatchInfo,saveFullLineup:window.APP_CONFIG?.POOL_FLOW_ENABLED===true?saveFullLineup:undefined,listPoolMatchSummaries,readCalendarMatchReadiness,saveCalendarMatchSchedule,savePoolTeamMatchConfig,saveLineup,getCoachSelection,saveCoachSelection,saveShiftSchema,deleteShiftSchema,setShiftDone,savePlayerCoachMap:failWrite,subscribeTruppen:async()=>({unsubscribe(){}})};
 })();
