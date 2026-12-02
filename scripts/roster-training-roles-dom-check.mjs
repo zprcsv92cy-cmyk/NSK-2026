@@ -23,9 +23,9 @@ test('Other roster roles share trainer-style rows without cards and separate add
  }finally{w.close();}
 });
 test('training import marks both coach and material roles, counts one person and excludes recognized leaders',async()=>{
- const dom=new JSDOM(read('traningsgrupper/index.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''),{url:'https://test.invalid/traningsgrupper/?date=2099-11-09',runScripts:'outside-only'});const w=dom.window,writes=[];
+ const dom=new JSDOM(read('traningsgrupper/index.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''),{url:'https://test.invalid/traningsgrupper/?date=2099-11-09',runScripts:'outside-only'});const w=dom.window,writes=[];let finishSave,rejectSave;
  try{await ready(w);w.structuredClone=structuredClone;w.setInterval=()=>0;w.Auth={init:async()=>({}),activeTeam:()=> 'NSK Team 18',getToken:()=> 'synthetic'};
-  w.SharedTraining={listPlayers:async()=>[{id:1,full_name:'Anna Spelare'}],listCoaches:async()=>[{id:8,full_name:'Patrik Tränare'}],listEquipment:async()=>[{id:'material-8',coach_id:8,full_name:'Patrik Tränare'}],listLeaders:async()=>[{id:'leader-1',full_name:'Lisa Lagledare'}],calendarTrainings:async()=>[],upcomingDates:()=>[],calendarHall:async()=>'',snapshotSession:async data=>trainingSnapshot(data),get:async()=>({session:{...trainingSnapshot(),revision:1}}),save:async(_date,data)=>{writes.push(data);return {revision:2,session:trainingSnapshot(data)};}};
+  w.SharedTraining={listPlayers:async()=>[{id:1,full_name:'Anna Spelare'}],listCoaches:async()=>[{id:8,full_name:'Patrik Tränare'}],listEquipment:async()=>[{id:'material-8',coach_id:8,full_name:'Patrik Tränare'}],listLeaders:async()=>[{id:'leader-1',full_name:'Lisa Lagledare'}],calendarTrainings:async()=>[],upcomingDates:()=>[],calendarHall:async()=>'',snapshotSession:async data=>trainingSnapshot(data),get:async()=>({session:{...trainingSnapshot(),revision:1}}),save:async(_date,data)=>{writes.push(data);await new Promise((resolve,reject)=>{finishSave=resolve;rejectSave=reject;});return {revision:2,session:trainingSnapshot(data)};}};
   w.eval(read('training-groups.js'));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));const get=id=>w.document.getElementById(id);
   async function until(check){for(let i=0;i<100;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw Error(get('trainingStatus').textContent);}
   await until(()=>get('trainingRoster').children.length===1);
@@ -39,9 +39,22 @@ test('training import marks both coach and material roles, counts one person and
   assert.equal(writes.length,0);
   w.confirm=()=>true;
   get('trainingImportApply').click();await until(()=>writes.length===1);
+  assert.match(get('trainingImportStatus').textContent,/Sparar importerad/);
+  assert.doesNotMatch(get('trainingImportStatus').textContent,/sparad|ersatts/);
+  finishSave();await until(()=>/Närvaron är sparad/.test(get('trainingImportStatus').textContent));
   assert.equal(get('trainingCoachRoster').querySelector('input').checked,true);assert.equal(get('trainingEquipmentRoster').querySelector('input').checked,true);
   assert.equal(get('trainingPersonCount').textContent,'2 personer totalt · 1 spelare · 1 tränare/materialförvaltare');
   assert.deepEqual([...writes[0].selectedCoaches].sort(),['8','equipment:material-8']);assert.equal(writes[0].selected.length,1);assert.match(get('trainingImportStatus').textContent,/2 deltagare markerade/);
+  get('trainingImportText').value='Anna Spelare';get('trainingImportRead').click();await until(()=>!get('trainingImportApply').disabled);
+  get('trainingImportApply').click();await until(()=>writes.length===2);
+  rejectSave(Error('synthetic offline'));await until(()=>/inte bekräftad/.test(get('trainingImportStatus').textContent));
+  assert.match(get('trainingStatus').textContent,/Kunde inte spara/);assert.doesNotMatch(get('trainingImportStatus').textContent,/Närvaron är sparad|ersatts/);
+  assert.equal(get('trainingRoster').querySelector('input').checked,true);
+  assert.equal(get('trainingCoachRoster').querySelector('input').checked,false);
+  // Import while saving is blocked: don't invent a successful write/receipt.
+  get('trainingImportText').value='Patrik Tränare';get('trainingImportRead').click();await until(()=>!get('trainingImportApply').disabled);
+  get('trainingImportApply').click();
+  assert.equal(writes.length,2);assert.match(get('trainingImportStatus').textContent,/inte bekräftad/);
  }finally{w.close();}
 });
 

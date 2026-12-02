@@ -27,10 +27,14 @@
   }
 
   const normalized = value => String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('sv-SE').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+  // Preserve Swedish letters for exact text input and legacy role links.
+  const exactImportName=value=>String(value||'').normalize('NFC').toLocaleLowerCase('sv-SE')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim();
   function equipmentCoach(person){
     if(person.coach_id!=null)return coaches.find(coach=>String(coach.id)===String(person.coach_id))||null;
-    if(!normalized(person.full_name))return null;
-    const matches=coaches.filter(coach=>normalized(coach.full_name)===normalized(person.full_name));
+    const name=exactImportName(person.full_name);
+    if(!name)return null;
+    const matches=coaches.filter(coach=>exactImportName(coach.full_name)===name);
     return matches.length===1?matches[0]:null;
   }
   let restoreGeneration=0;
@@ -95,6 +99,7 @@
       if(generation===saveGeneration&&loadedDate===date&&saved.session&&JSON.stringify(snapshot)!==JSON.stringify(saved.session))applyTraining(saved.session);
       if(generation===saveGeneration)setTrainingSaveMessage('Sparat '+new Date().toLocaleTimeString('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit'}));
       if(generation===saveGeneration)window.NSKShellHost?.clean?.(window);
+      return confirmedTraining;
     }).catch(error=>{saveBlocked=true;recoveryStatus=error.status||0;setTrainingSaveMessage('Kunde inte spara. Dina val finns kvar. '+error.message);showRecovery();}).finally(()=>{if(queuedTraining===snapshot)queuedTraining=null;});
     return saveQueue;
   }
@@ -316,14 +321,21 @@
     // OCR can read the three mobile tab labels on one line and their counts on the next.
     return String(text||'').match(/^[ \t]*kommer(?:[ \t]+kan[ \t]+ej[ \t]+kallade)?[ \t]*(?:\r?\n[ \t]*)?(\d+)[ \t]*\+[ \t]*(\d+)\b/im);
   }
-  function importCandidates(text, importRoster, {manual=false}={}){
+  const nonAttendingHeading=/^(?:kommer inte|kommer ej|kan ej|kallade?|ej svarat)(?: |$)/;
+  function importCandidates(text, importRoster, {manual=false,onAmbiguous}={}){
     const leaderRoster=typeof leaders==='undefined'?[]:leaders;
-    const coachNames=new Set([...coaches,...equipment].map(p=>normalized(p.full_name)));
-    const staffNames=new Set([...coachNames,...leaderRoster.map(p=>normalized(p.full_name))]);
-    const roster=importRoster||[...players.filter(p=>!staffNames.has(normalized(p.full_name))).map(p=>({...p,kind:'player'})),...coaches.map(p=>({...p,kind:'coach',equipmentIds:equipment.filter(person=>String(equipmentCoach(person)?.id)===String(p.id)).map(person=>String(person.id))})),...equipment.filter(p=>!equipmentCoach(p)).map(p=>({...p,kind:'equipment'})),...leaderRoster.filter(p=>!coachNames.has(normalized(p.full_name))).map(p=>({...p,kind:'leader'}))];
+    const coachNames=new Set([...coaches,...equipment].map(p=>exactImportName(p.full_name)));
+    const roster=importRoster||[
+      ...players.map(p=>({...p,kind:'player'})),
+      ...coaches.map(p=>({...p,kind:'coach',equipmentIds:equipment.filter(person=>String(equipmentCoach(person)?.id)===String(p.id)).map(person=>String(person.id))})),
+      ...equipment.filter(p=>!equipmentCoach(p)).map(p=>({...p,kind:'equipment'})),
+      ...leaderRoster.filter(p=>!coachNames.has(exactImportName(p.full_name))).map(p=>({...p,kind:'leader'}))
+    ];
     const lines=String(text||'').split(/\n/).map(x=>x.trim()).filter(Boolean);
     const section=lines.findIndex(line=>/^anmalda(?:\s|$)/.test(normalized(line)));
-    const status=section<0?-1:lines.findIndex((line,i)=>i>section&&/^kommer(?: |$)/.test(normalized(line)));
+    const status=section<0?-1:lines.findIndex((line,i)=>{
+      const label=normalized(line);return i>section&&/^kommer(?: |$)/.test(label)&&!nonAttendingHeading.test(label);
+    });
     const plainNames=manual&&lines.every(line=>!/(?:^| )(anmalda|anmalan|kommer|kan ej|kallade?|ej svarat)(?: |$)/.test(normalized(line)));
     if(!plainNames&&(section<0||status<0))return [];
 
@@ -347,11 +359,11 @@
     // Match each attendance entry against the active roster. Do not treat names
     // in comments, other response tabs, or invitations as confirmed attendees.
     for(const line of relevant){
-      const cleaned=normalized(normalizeImportLine(line));
+      const name=normalizeImportLine(line),cleaned=normalized(name);
       if(!cleaned||cleaned.length<3)continue;
-      if(/^(kan ej|kallade|ej svarat)(?: |$)/.test(cleaned))break;
+      if(nonAttendingHeading.test(cleaned))break;
       if(skip.test(cleaned))continue;
-      const matches=roster.map(person=>{
+      let matches=roster.map(person=>{
         const full=normalized(person.full_name);
         const parts=full.split(' ');
         if(parts.length<2)return null;
@@ -369,13 +381,18 @@
         const shortMatch=Boolean(suffix)&&initials.startsWith(suffix);
         return fullMatch||shortMatch?{...person,exact:fullMatch}:null;
       }).filter(Boolean);
-      // A shared initial (e.g. two Oliver J) must never be auto-approved.
+      // A pasted full name can disambiguate Å/A. OCR may have lost the
+      // distinction, so an OCR match must be unique even after folding.
+      if(manual){
+        const exact=matches.filter(person=>person.exact&&exactImportName(person.full_name)===exactImportName(name));
+        if(exact.length)matches=exact;
+      }
       const uniqueIds=new Set(matches.map(p=>p.kind+':'+p.id));
       if(uniqueIds.size===1){
         const person=matches[0],key=person.kind+':'+person.id;
         const previous=found.get(key);
         if(!previous||person.exact)found.set(key,person);
-      }
+      }else if(uniqueIds.size>1)onAmbiguous?.(cleaned);
     }
     return [...found.values()];
   }
@@ -430,7 +447,7 @@
   }
   function croppedAttendanceText(text){
     const labels=String(text||'').split(/\r?\n/).map(normalized);
-    if(labels.some(line=>/^(?:anmalan|kan ej|kallade?|ej svarat)(?: |$)/.test(line)||
+    if(labels.some(line=>/^anmalan(?: |$)/.test(line)||nonAttendingHeading.test(line)||
       /^kommer .*\b(?:kan ej|kallade?)\b/.test(line)))return null;
     return 'Anmälda\nKommer\n'+text;
   }
@@ -577,13 +594,17 @@
       // Parse each OCR pass independently: a 'Kan ej' tab in pass one must
       // not hide the 'Kommer' names recovered by the enlarged second pass.
       const passes=detected.split(/\n__OCR_PASS__\n/);
-      const byPerson=new Map();
+      const byPerson=new Map(),ambiguous=new Set();
       for(const [pass,manual] of [[pasted,true],...passes.map(pass=>[pass,false])]){
-        for(const person of importCandidates(pass,undefined,{manual})){
+        for(const person of importCandidates(pass,undefined,{manual,onAmbiguous:name=>ambiguous.add(name)})){
           const key=person.kind+':'+person.id;
           const existing=byPerson.get(key);
           if(!existing||person.exact)byPerson.set(key,person);
         }
+      }
+      if(ambiguous.size){
+        $('trainingImportStatus').textContent='Importen stoppades: '+ambiguous.size+' namn kan tillhöra flera personer. Skriv fullständiga namn eller markera närvaron manuellt.';
+        return;
       }
       importMatches=[...byPerson.values()];
       // SvenskaLag's "Kommer 14+9" is a source count, not an NSK roster count.
@@ -620,7 +641,7 @@
       shirtColorCount=Number($('trainingShirtColorCount').value);
       balanceColorGroups();persist();renderGroups();
     });
-    $('trainingImportApply').addEventListener('click',()=>{
+    $('trainingImportApply').addEventListener('click',async()=>{
       if(!importMatches.length||!loadedDate||$('trainingDate').value!==loadedDate||importDate!==loadedDate)return;
       const approved=importMatches.filter(person=>person.kind!=='leader');
       if(!approved.length)return;
@@ -641,11 +662,25 @@
       selectedCoaches=new Set(approved.filter(p=>p.kind==='coach').map(p=>String(p.id)));
       selectedEquipment=new Set(approved.flatMap(p=>p.kind==='equipment'?[String(p.id)]:p.equipmentIds||[]));
       reconcileGoalieAttendance();
-      balanceColorGroups();persist();renderRoster();renderCoaches();renderEquipment();renderGoalieSelectors();renderGroups();
+      balanceColorGroups();
+      const date=loadedDate, expected=captureTraining(), saving=persist();
+      renderRoster();renderCoaches();renderEquipment();renderGoalieSelectors();renderGroups();
       resetImport();
-      $('trainingImportStatus').textContent=approved.length+' deltagare markerade som Kommer. Tidigare närvaro har ersatts.';
+      const sequence=readSequence,status=$('trainingImportStatus');
       $('trainingImportText').value='';
       clearImportImages();
+      if(saving)status.textContent='Sparar importerad närvaro…';
+      const saved=saving?await saving:null;
+      if(sequence!==readSequence||date!==loadedDate||date!==$('trainingDate').value)return;
+      if(!saved){
+        status.textContent='Importen är inte bekräftad. Dina val finns kvar i vyn.';
+        return;
+      }
+      const sameIds=(a,b)=>a.length===b.length&&a.every(id=>b.includes(id));
+      const matches=sameIds(saved.selected,expected.selected)&&sameIds(saved.selectedCoaches,expected.selectedCoaches);
+      status.textContent=matches
+        ?approved.length+' deltagare markerade som Kommer. Närvaron är sparad.'
+        :'Närvaron är sparad. Kontrollera listan eftersom andra ändringar också sparades.';
     });
   }
 

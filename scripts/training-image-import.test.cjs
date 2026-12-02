@@ -163,3 +163,30 @@ test('a coach with material duties is one safe import match carrying both roles;
  const matches=context.parse('Anmälda\nKommer 1+3\nAnna Spelare\nPatrik Tränare\nErik Material\nLisa Lagledare\nKan ej\nAnnan Person');
  assert.equal(matches.length,4);const coach=matches.find(p=>p.kind==='coach');assert.equal(coach.id,8);assert.deepEqual([...coach.equipmentIds],['material-8']);assert.equal(matches.filter(p=>p.kind==='equipment').length,1);assert.equal(matches.filter(p=>p.kind==='leader').length,1);assert(matches.every(p=>p.exact));
 });
+
+test('Kommer inte and Kommer ej are negative headers, never the active Kommer list',()=>{
+ const vm=require('node:vm'),start=js.indexOf('  const normalized ='),end=js.indexOf('  async function readImageText(',start);
+ const context={players:[{id:1,full_name:'Spelare Ett'},{id:2,full_name:'Spelare Två'}],coaches:[],equipment:[],leaders:[]};
+ vm.runInNewContext(js.slice(start,end)+';this.parse=importCandidates;this.crop=croppedAttendanceText;',context);
+ for(const label of ['Kommer inte','Kommer ej']){
+  assert.deepEqual([...context.parse('Anmälda\nKommer 1+0\nSpelare Ett\n'+label+'\nSpelare Två',undefined,{manual:true}).map(p=>p.id)],[1]);
+  assert.equal(context.parse('Anmälda\n'+label+' 1+0\nSpelare Två',undefined,{manual:true}).length,0);
+  assert.equal(context.crop(label+'\nSpelare Två'),null);
+ }
+});
+
+test('Å/A collisions cannot assign another role: exact pasted names work and ambiguous OCR does not guess',()=>{
+ const vm=require('node:vm'),start=js.indexOf('  const normalized ='),end=js.indexOf('  async function readImageText(',start);
+ const context={players:[{id:1,full_name:'Alex Ågren'}],coaches:[{id:7,full_name:'Alex Agren'}],equipment:[{id:'m-7',coach_id:7,full_name:'Alex Agren'}],leaders:[]};
+ vm.runInNewContext(js.slice(start,end)+';this.parse=importCandidates;',context);
+ const ambiguous=[];
+ const opts={onAmbiguous:name=>ambiguous.push(name)};
+ assert.equal(context.parse('Anmälda\nKommer 1+0\nAlex Ågren',undefined,opts).length,0);
+ assert.deepEqual(ambiguous,['alex agren']);
+ const exact=context.parse('Alex A\u030agren',undefined,{manual:true});
+ assert.equal(exact.length,1);assert.equal(exact[0].kind,'player');assert.equal(exact[0].id,1);
+ const coach=context.parse('Alex Agren',undefined,{manual:true});
+ assert.equal(coach.length,1);assert.equal(coach[0].kind,'coach');assert.deepEqual([...coach[0].equipmentIds],['m-7']);
+ context.coaches[0].full_name='Alex Ågren';
+ assert.equal(context.parse('Alex Ågren',undefined,{manual:true,...opts}).length,0,'identical people in different roles still require manual selection');
+});
