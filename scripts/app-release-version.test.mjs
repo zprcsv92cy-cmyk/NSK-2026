@@ -9,13 +9,13 @@ test('repeated publication stamps fresh builds while preserving the manually cho
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nsk-release-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  for(const name of ['version.js','deploy.json','manifest.webmanifest','sw.js'])fs.copyFileSync(new URL('../'+name,import.meta.url),path.join(dir,name));
  const release=JSON.parse(fs.readFileSync(path.join(dir,'deploy.json'),'utf8')).appVersion;
- fs.writeFileSync(path.join(dir,'index.html'),'<script src="version.js?v=872"></script>');
+ fs.writeFileSync(path.join(dir,'index.html'),'<script src="config.js?v=872"></script><script src="version.js?v=872"></script>');
  const base=Number(fs.readFileSync(path.join(dir,'version.js'),'utf8').match(/NSK_VERSION\s*=\s*"(\d+)"/)[1]);
  for(const build of [String(base+1),String(base+2)]){
   execFileSync(process.execPath,[new URL('./bump-version.cjs',import.meta.url).pathname],{cwd:dir,env:{...process.env,NSK_TARGET_VERSION:build}});
   const globals={};vm.runInNewContext(fs.readFileSync(path.join(dir,'version.js'),'utf8'),{window:globals});assert.equal(globals.NSK_VERSION,build);assert.equal(globals.NSK_APP_VERSION,release);
   const deploy=JSON.parse(fs.readFileSync(path.join(dir,'deploy.json'),'utf8')),manifest=JSON.parse(fs.readFileSync(path.join(dir,'manifest.webmanifest'),'utf8'));
-  assert.equal(deploy.version,build);assert.equal(deploy.appVersion,release);assert.equal(manifest.version,release);assert.equal(manifest.build,build);assert(manifest.start_url.includes('v='+build));assert(fs.readFileSync(path.join(dir,'sw.js'),'utf8').includes('nsk-team18-v'+build));assert(fs.readFileSync(path.join(dir,'index.html'),'utf8').includes('version.js?v='+build));
+  assert.equal(deploy.version,build);assert.equal(deploy.appVersion,release);assert.equal(manifest.version,release);assert.equal(manifest.build,build);assert(manifest.start_url.includes('v='+build));assert(fs.readFileSync(path.join(dir,'sw.js'),'utf8').includes('nsk-team18-v'+build));assert(fs.readFileSync(path.join(dir,'index.html'),'utf8').includes('version.js?v='+build));assert(fs.readFileSync(path.join(dir,'index.html'),'utf8').includes('config.js?v='+build));
  }
 });
 test('minor build updates hide build IDs; major release notices are accurate and offline labels remain stable',async()=>{

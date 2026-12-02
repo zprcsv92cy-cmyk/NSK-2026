@@ -16,8 +16,10 @@ test('each protected page loads config once before the gate, including versioned
   assert.equal((html.match(/config\.js/g)||[]).length,1,entry.name);
   const config=html.indexOf('config.js');assert(config>=0&&config<gate,entry.name);
   if(formerlyDuplicated.has(entry.name)){
-    assert(html.indexOf('version.js')<config,entry.name);
-    assert.match(html.slice(config,gate),/^config\.js\?v=.*NSK_VERSION/,entry.name);
+    const version=html.match(/version\.js\?v=(\d+)/)?.[1];
+    assert(version,entry.name);
+    assert.equal(html.match(/config\.js\?v=(\d+)/)?.[1],version,entry.name);
+    assert(config<html.indexOf('version.js'),entry.name+' should not wait for version.js before checking login');
   }
  }
  assert.equal(protectedPages.length,17); // 16 views plus the app shell

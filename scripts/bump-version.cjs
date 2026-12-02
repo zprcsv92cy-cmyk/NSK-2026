@@ -36,7 +36,7 @@ function visit(dir) {
     if (entry.isDirectory()) visit(filename);
     else if (entry.name.endsWith(".html")) {
       const html = fs.readFileSync(filename, "utf8");
-      const updated = html.replace(/(version\.js\?v=)\d+/g, "$1" + nextVersion);
+      const updated = html.replace(/((?:version|config)\.js\?v=)\d+/g, "$1" + nextVersion);
       if (html !== updated) write(filename, updated);
     }
   }
