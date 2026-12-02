@@ -42,20 +42,24 @@ test('equal viewport heights after keyboard dismissal keep navigation available 
  assert.equal(f.styles.get('--nsk-app-height'),'390px');
 });
 
-test('native user editor positions the menu above the visible keyboard and returns it on dismissal',()=>{
+test('native user editor detects the keyboard but never offsets the fixed menu',()=>{
  const f=fixture({nativeForm:true,nested:false});
- assert.equal(f.styles.get('--nsk-menu-bottom'),'350px');
- assert.equal(f.styles.has('--nsk-app-height'),false);
+ assert(f.classes.has('nsk-keyboard-open'));
+ assert.equal(f.styles.size,0);
+ // Closing the keyboard can leave the same field focused on iPhone.
  f.window.visualViewport.height=800;f.window.visualViewport.offsetTop=0;f.resize();
- assert.equal(f.styles.get('--nsk-menu-bottom'),'0px');
+ assert(!f.classes.has('nsk-keyboard-open'));
+ assert.equal(f.styles.size,0);
 });
 
-test('keyboard styles keep the bottom menu rendered',()=>{
+test('the native Users menu hides without shifting and other app menus are untouched',()=>{
  const css=readFileSync(new URL('../app.css',import.meta.url),'utf8');
  const keyboardStyles=css.slice(css.indexOf('/* Give mobile editors the visible space'));
  assert.doesNotMatch(keyboardStyles,/\.arena-bottom[^{]*\{[^}]*display\s*:\s*none/);
  const users=readFileSync(new URL('../anvandare/index.html',import.meta.url),'utf8');
- assert.match(users,/\.arena-bottom\{position:fixed;bottom:var\(--nsk-menu-bottom,0px\)/);
+ assert.match(users,/\.arena-bottom\{position:fixed;bottom:0;/);
+ assert.match(users,/nsk-keyboard-open[^{}]*>\.arena-bottom\{visibility:hidden;pointer-events:none\}/);
+ assert.doesNotMatch(users,/--nsk-menu-bottom/);
 });
 
 test('embedded editor leaves viewport sizing exclusively to its outer shell',()=>{

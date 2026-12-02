@@ -161,14 +161,14 @@
       const keyboard=mobile&&editing&&unzoomed&&window.parent===window&&
         !!viewport&&window.innerHeight-viewport.height>120;
       document.documentElement.classList.toggle('nsk-keyboard-open',keyboard);
-      const values=nativeForm
-        ?{'--nsk-menu-bottom':Math.round(keyboard?Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop):0)+'px'}
-        :{'--nsk-app-height':Math.round(keyboard?viewport.height:window.innerHeight)+'px',
-          '--nsk-app-top':Math.round(keyboard?viewport.offsetTop:0)+'px'};
+      // The native Users form lets the browser pan its fields. Do not lift
+      // its fixed menu into the keyboard viewport; CSS hides it while typing.
+      if(nativeForm)return;
+      const values={'--nsk-app-height':Math.round(keyboard?viewport.height:window.innerHeight)+'px',
+        '--nsk-app-top':Math.round(keyboard?viewport.offsetTop:0)+'px'};
       for(const [name,value] of Object.entries(values)){
         if(document.documentElement.style.getPropertyValue(name)!==value)document.documentElement.style.setProperty(name,value);
       }
-      if(nativeForm)return;
       // Field switches can happen without a new keyboard resize (for example
       // Name to Email), including iOS modes with equal viewport heights.
       if(mobile&&editing&&unzoomed)revealEditor();
