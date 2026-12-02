@@ -12,9 +12,10 @@
 /* Native scrolling avoids nested iframe/fixed viewport keyboard clipping. */
 @media screen and (max-width:760px){
  html[data-nsk-theme="arena"][data-nsk-native-form="true"]{height:auto;min-height:100%;overflow-y:auto;overscroll-behavior:auto}
- html[data-nsk-theme="arena"][data-nsk-native-form="true"] body.nsk-arena{position:static;inset:auto;display:block;height:auto;max-height:none;min-height:100%;overflow:visible;padding:0 0 calc(90px + env(safe-area-inset-bottom) + var(--nsk-menu-bottom,0px))}
+ html[data-nsk-theme="arena"][data-nsk-native-form="true"] body.nsk-arena{position:static;inset:auto;display:block;height:auto;max-height:none;min-height:100%;overflow:visible;padding:0 0 calc(90px + env(safe-area-inset-bottom))}
  html[data-nsk-theme="arena"][data-nsk-native-form="true"] body.nsk-arena>.arena-scroll{display:block;overflow:visible;padding:0 14px 20px}
- html[data-nsk-theme="arena"][data-nsk-native-form="true"] body.nsk-arena>.arena-bottom{position:fixed;bottom:var(--nsk-menu-bottom,0px);left:0;right:0}
+ html[data-nsk-theme="arena"][data-nsk-native-form="true"] body.nsk-arena>.arena-bottom{position:fixed;bottom:0;left:0;right:0}
+ html[data-nsk-theme="arena"][data-nsk-native-form="true"].nsk-keyboard-open body.nsk-arena>.arena-bottom{visibility:hidden;pointer-events:none}
 }
 </style>
 <script>document.write('<link rel="stylesheet" href="../arena-theme.css?v='+window.NSK_VERSION+'">');</script>
