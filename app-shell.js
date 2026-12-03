@@ -29,7 +29,7 @@
  function settle(e){clearTimeout(e.restoreTimer);if(!e.ready||e.reads)return;e.restoreTimer=setTimeout(()=>{if(e.reads||!e.restorePending)return;restore(e.frame.contentWindow);e.restorePending=false;activate(e,e.requestId,e.everActive?{...e.options,history:false}:e.options);remember(e.frame.contentWindow);},200);}
  function remove(e){remember(e.frame.contentWindow);entries.delete(e.key);e.frame.remove();clearTimeout(e.timeout);clearTimeout(e.restoreTimer);}
  function prune(){const disposable=[...entries.values()].filter(e=>e!==active&&e!==pending&&!e.dirty&&!e.writes).sort((a,b)=>a.used-b.used);while(entries.size>5&&disposable.length)remove(disposable.shift());}
- function selection(e){document.title=e.frame.contentDocument?.title||'NSK Team 18';window.NSKNavigation?.select(e.route.slug);document.body.classList.toggle('shell-fullscreen',e.frame.contentDocument?.body?.classList.contains('rink-fullscreen')===true);}
+ function selection(e){document.title=e.frame.contentDocument?.title||'NSK Team 18';window.NSKNavigation?.select(e.route.slug);const body=e.frame.contentDocument?.body;document.body.classList.toggle('shell-fullscreen',body?.matches('.rink-fullscreen,.app-fullscreen')===true);}
  function activate(e,requestId,options){
   if(requestId!==sequence||signedOut)return;
   if(active&&active!==e){remember(active.frame.contentWindow);active.frame.contentWindow.NSKShellActive=false;active.frame.contentWindow.dispatchEvent(new Event('nsk:page-hide'));active.frame.dataset.active='false';active.frame.inert=true;active.frame.setAttribute('aria-hidden','true');}

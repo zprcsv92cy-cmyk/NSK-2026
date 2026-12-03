@@ -17,7 +17,7 @@ async function actor(request,env){
  if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(authorization))return deny(401,'Logga in för att använda videomöten.');
  try{
   const res=await env.AUTH_SERVICE.fetch('https://nsk-auth.peter-hasselberg.workers.dev/api/auth/me',{
-   headers:{Authorization:authorization},redirect:'error',signal:AbortSignal.timeout(6000),
+   headers:{Authorization:authorization},redirect:'manual',signal:AbortSignal.timeout(6000),
   });
   if(res.status===401)return deny(401,'Logga in igen för att använda videomöten.');
   if(!res.ok)return deny(503,'Inloggningen gick inte att kontrollera.');
