@@ -69,6 +69,7 @@
   if(e?.ready&&!e.restorePending){activate(e,requestId,options);return;}
   if(!e){
    const frame=document.createElement('iframe');frame.className='shell-view';frame.title=target.slug==='startsida'?'Kalender':target.slug==='truppen'?'Truppen':'NSK – '+target.slug;frame.dataset.active='false';frame.inert=true;frame.setAttribute('aria-hidden','true');
+   if(target.slug==='chatt'){frame.allow='camera \'self\'; microphone \'self\'; display-capture \'self\'; fullscreen \'self\'';frame.allowFullscreen=true;}
    e={id:'view-'+(++viewSequence),frame,route:target,context:ctx,key,ui:saved[key]||null,restorePending:!!saved[key],reads:0,restored:new WeakSet(),choicesRestored:new WeakSet(),scrollRestored:false,ready:false,dirty:false,writes:0,used:Date.now(),requestId,options};entries.set(key,e);pending=e;
    frame.addEventListener('load',()=>{
     let url;try{url=new URL(frame.contentWindow.location.href);}catch{signedOutNow();return;}

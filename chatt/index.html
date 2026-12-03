@@ -6,14 +6,38 @@
 <link rel="apple-touch-icon" href="../home-icon-black.png">
 <script src="../shell-entry.js"></script><script src="../config.js?v=872"></script><script src="../login-gate.js"></script><script src="../version.js?v=872"></script>
 <script>
-for(const css of ['app.css','arena-theme.css','team-chat.css'])document.write('<link rel="stylesheet" href="../'+css+'?v='+window.NSK_VERSION+'">');
-for(const js of ['auth.js','navigation.js','team-chat.js'])document.write('<script src="../'+js+'?v='+window.NSK_VERSION+'" defer><\/script>');
+for(const css of ['app.css','arena-theme.css','team-chat.css','team-video.css'])document.write('<link rel="stylesheet" href="../'+css+'?v='+window.NSK_VERSION+'">');
+for(const js of ['auth.js','navigation.js','team-chat.js','team-video.js'])document.write('<script src="../'+js+'?v='+window.NSK_VERSION+'" defer><\/script>');
 </script>
 </head>
 <body class="team-chat-page">
 <div class="wrap">
 <nav class="mainmenu" aria-label="Huvudnavigation"></nav>
 <section class="home-hero"><div class="home-hero-logo-box"><img class="home-hero-logo" src="../icon-192.png" alt="NSK"></div><div class="home-hero-text"><h1>Lagchatt</h1><p class="home-hero-sub">NSK Team 18 · Endast inloggade lagmedlemmar</p></div></section>
+<section class="card no-print" id="meetingCard" aria-labelledby="heading" hidden>
+ <div class="nsk-meeting-lobby">
+  <div><h2 id="heading">Videomöte i lagchatten</h2><p id="status" role="status" aria-live="polite">Kontrollerar om ett möte pågår…</p></div>
+  <button class="nsk-action nsk-action--primary" id="join" disabled>Starta videomöte</button>
+ </div>
+ <div id="call" hidden>
+  <div id="mediaViews">
+  <div id="presentation" class="presentation" hidden aria-labelledby="presentationTitle">
+   <h3 id="presentationTitle">Delad skärm</h3>
+   <div id="screens" class="screens"></div>
+  </div>
+  <div id="tiles" class="tiles" aria-label="Deltagare"></div>
+  </div>
+  <div class="controls" role="group" aria-label="Samtalskontroller">
+   <button id="mic" aria-pressed="false">Slå på mikrofon</button>
+   <button id="cam" aria-pressed="false">Slå på kamera</button>
+   <button id="play" hidden>Aktivera ljud och bild</button>
+   <button id="share" aria-pressed="false" aria-describedby="shareHelp">Dela skärm</button>
+   <button id="fullscreen" aria-pressed="false">Helskärm</button>
+   <button id="leave" class="danger">Lämna mötet</button>
+  </div>
+  <p id="shareHelp" class="call-hint">Dela ett fönster, en flik eller hela skärmen. Kameran kan vara på samtidigt.</p>
+ </div>
+</section>
 <details class="card chat-notification-settings no-print">
  <summary>Notiser</summary>
  <p class="small">Få en notis även när appen är stängd. På iPhone öppnar du NSK från hemskärmen första gången.</p>
