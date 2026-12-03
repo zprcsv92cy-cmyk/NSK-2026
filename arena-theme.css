@@ -440,3 +440,12 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
  html.nsk-chat-keyboard body.team-chat-page .mainmenu,
  html.nsk-chat-keyboard body.team-chat-page>.arena-bottom{display:none!important}
 }
+
+/* Only a fullscreen meeting frame needs room for phone gesture handles. */
+@media screen and (max-width:960px){
+ body.nsk-shell.shell-fullscreen:has(iframe.shell-view[data-active="true"][src*="/chatt/"])>.arena-scroll{
+  box-sizing:border-box;
+  padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)!important;
+  padding-bottom:env(safe-area-inset-bottom,0px)!important;
+ }
+}
