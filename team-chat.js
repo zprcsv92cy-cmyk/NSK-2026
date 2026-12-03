@@ -6,6 +6,28 @@
   const endpoint=String(window.APP_CONFIG?.AUTH_URL||'').replace(/\/$/,'')+'/api/auth/team-chat';
   let token,loaded=false,inFlight=false,sending=false,denied=false,attempt=null,unconfirmed=false,hasOlder=false,writeVersion=0;
   const preview=byId('chatAttachmentPreview'),localPhoto=byId('chatLocalPhoto');
+  const more=byId('chatMore'),menu=byId('chatAttachmentMenu'),jump=byId('chatLatest');
+  const notify=byId('chatNotifyToggle'),panel=byId('chatNotificationPanel');
+  const openMenu=on=>{menu.hidden=!on;more.setAttribute('aria-expanded',String(on));};
+  more.addEventListener('click',()=>openMenu(menu.hidden));
+  notify.addEventListener('click',()=>{
+    panel.hidden=!panel.hidden;notify.setAttribute('aria-expanded',String(!panel.hidden));
+  });
+  document.addEventListener('click',e=>{if(!menu.hidden&&!e.target.closest?.('.chat-composer-tools'))openMenu(false);});
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!menu.hidden){e.preventDefault();openMenu(false);more.focus();}
+  });
+  function fitText(){
+    text.style.height='auto';
+    text.style.height=Math.max(44,Math.min(112,text.scrollHeight+2))+'px';
+  }
+  const timeZone='Europe/Stockholm';
+  const dateKey=new Intl.DateTimeFormat('sv-SE',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'});
+  const dateLabel=new Intl.DateTimeFormat('sv-SE',{timeZone,weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  const clockLabel=new Intl.DateTimeFormat('sv-SE',{timeZone,hour:'2-digit',minute:'2-digit'});
+  function initials(author){
+    return String(author||'Lagmedlem').trim().split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]||'').join('').toLocaleUpperCase('sv-SE')||'?';
+  }
   const attachmentButtons=['chatPhoto','chatCamera','chatFile'];
   const objectURLs=new Set();
   let attachment=null,previewURL=null,preparing=false,selection=0;
@@ -87,30 +109,58 @@
     text.disabled=!loaded||denied;send.disabled=text.disabled||sending||preparing||(!text.value.trim()&&!attachment);older.disabled=inFlight||!loaded||denied;
     send.setAttribute('aria-busy',String(sending));
     for(const id of attachmentButtons)byId(id).disabled=text.disabled||sending||preparing;
+    more.disabled=text.disabled||sending||preparing;
+    if(more.disabled&&!menu.hidden)openMenu(false);
     byId('chatRemoveAttachment').disabled=sending;
   }
   function messageNode(record){
     if(rendered.has(record.id))return rendered.get(record.id);
     const li=document.createElement('li');li.className='chat-message'+(record.mine?' is-mine':'');
+    const row=document.createElement('div'),avatar=document.createElement('span'),bubble=document.createElement('div');
+    row.className='chat-row';avatar.className='chat-avatar';bubble.className='chat-bubble';
+    avatar.setAttribute('aria-hidden','true');avatar.textContent=initials(record.author);
+    if(!record.mine)row.append(avatar);
     const meta=document.createElement('div'),name=document.createElement('strong'),time=document.createElement('time'),body=document.createElement('p');
-    meta.className='chat-meta';name.textContent=record.mine?'Du':record.author;
-    time.dateTime=record.sent_at;
-    time.textContent=new Date(record.sent_at).toLocaleString('sv-SE',{timeZone:'Europe/Stockholm',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
-    body.textContent=record.text;meta.append(name,time);li.append(meta);if(record.text)li.append(body);
+    meta.className='chat-meta';name.textContent=record.mine?'Du':record.author||'Lagmedlem';
+    const stamp=new Date(record.sent_at);
+    if(Number.isFinite(stamp.getTime())){
+      time.dateTime=record.sent_at;time.textContent=clockLabel.format(stamp);
+      time.setAttribute('aria-label',dateLabel.format(stamp)+', '+time.textContent);
+      time.title=dateLabel.format(stamp);
+    }
+    body.textContent=record.text;meta.append(name,time);bubble.append(meta);if(record.text)bubble.append(body);
     if(record.attachment){
       const button=document.createElement('button');button.type='button';button.className='nsk-action nsk-action--neutral chat-download';
       button.textContent=record.attachment.kind==='image'?'Visa bild':'Hämta '+record.attachment.name;
-      button.addEventListener('click',()=>void openAttachment(record,button));li.append(button);
+      button.addEventListener('click',()=>void openAttachment(record,button));bubble.append(button);
     }
+    row.append(bubble);li.append(row);
     rendered.set(record.id,li);return li;
   }
   const nearlyAtEnd=()=>feed.scrollHeight-feed.scrollTop-feed.clientHeight<35;
-  let followLatest=true;
-  feed.addEventListener('scroll',()=>{followLatest=nearlyAtEnd();},{passive:true});
+  let followLatest=true,newMessages=0;
+  function showLatest(){jump.hidden=newMessages===0;jump.textContent=newMessages>1?newMessages+' nya meddelanden ↓':'Nytt meddelande ↓';}
+  function follow(){
+    followLatest=true;newMessages=0;showLatest();markSeen();
+  }
+  feed.addEventListener('scroll',()=>{
+    followLatest=nearlyAtEnd();
+    if(followLatest&&newMessages)follow();
+  },{passive:true});
+  jump.addEventListener('click',()=>{feed.scrollTop=feed.scrollHeight;follow();feed.focus({preventScroll:true});});
   if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(visible()&&followLatest)feed.scrollTop=feed.scrollHeight;}).observe(feed);
   function paint(stick=false,preserve=false){
     const pinned=nearlyAtEnd(),oldHeight=feed.scrollHeight,oldTop=feed.scrollTop;
     const rows=[...records.values()].sort((a,b)=>a.id-b.id),nodes=rows.map(messageNode);
+    let lastDay='';
+    const today=dateKey.format(new Date());
+    for(let i=0;i<rows.length;i++){
+      const stamp=new Date(rows[i].sent_at),day=Number.isFinite(stamp.getTime())?dateKey.format(stamp):'';
+      const label=day&&day!==lastDay?(day===today?'Idag':dateLabel.format(stamp)):'';
+      if(label){if(nodes[i].dataset.dayStart!==label)nodes[i].dataset.dayStart=label;}
+      else if(nodes[i].hasAttribute('data-day-start'))nodes[i].removeAttribute('data-day-start');
+      lastDay=day;
+    }
     const existing=[...messages.children];
     if(existing.length!==nodes.length||nodes.some((n,i)=>n!==existing[i])){
       // Keep other messages mounted while polling so scroll and accessibility are stable.
@@ -125,7 +175,7 @@
     older.hidden=!hasOlder||denied;
   }
   function block(){
-    denied=true;loaded=false;attempt=null;unconfirmed=false;records.clear();rendered.clear();messages.replaceChildren();text.value='';resetAttachment();for(const url of objectURLs)URL.revokeObjectURL(url);objectURLs.clear();
+    denied=true;newMessages=0;showLatest();loaded=false;attempt=null;unconfirmed=false;records.clear();rendered.clear();messages.replaceChildren();text.value='';resetAttachment();for(const url of objectURLs)URL.revokeObjectURL(url);objectURLs.clear();
     empty.hidden=false;empty.textContent='Du har inte tillgång till chatten.';older.hidden=true;enable();
   }
   async function request(suffix='',payload=null){
@@ -219,13 +269,17 @@
       if(!Array.isArray(data.messages))throw Error('Chattsvaret gick inte att läsa.');
       if(earlier||!loaded||records.size<=50)hasOlder=data.has_older===true;
       const minLatest=data.messages[0]?.id;
+      if(loaded&&!earlier&&!nearlyAtEnd()){
+        const previous=Math.max(0,...records.keys());
+        newMessages+=data.messages.filter(item=>!item.mine&&item.id>previous).length;showLatest();
+      }
       if(!earlier){
         // Reconcile removal from the latest window without removing paged history.
         const returned=new Set(data.messages.map(m=>m.id));
         for(const key of records.keys())if((!data.has_older||key>=minLatest)&&!returned.has(key)){records.delete(key);rendered.delete(key);}
       }
       for(const item of data.messages)records.set(item.id,item);
-      paint(!loaded,earlier);loaded=true;markSeen();if(!sending&&!unconfirmed)status.textContent='';
+      paint(!loaded,earlier);loaded=true;if(nearlyAtEnd())follow();if(!sending&&!unconfirmed)status.textContent='';
     }catch(error){
       if([401,403].includes(error.status)){block();status.textContent=error.message;}
       else if(!sending&&!unconfirmed)status.textContent='Kunde inte uppdatera chatten. Kontrollerar igen när den är öppen.';
@@ -244,19 +298,19 @@
     try{
       const value=await request('',attempt);
       if(!value.message?.id)throw Error('Oklart svar från servern.');
-      writeVersion++;records.set(value.message.id,value.message);paint(true);markSeen();
-      if(text.value===draft)text.value='';attempt=null;unconfirmed=false;resetAttachment();status.textContent='Skickat.';window.NSKShellHost?.clean?.(window);
+      writeVersion++;records.set(value.message.id,value.message);paint(true);follow();
+      if(text.value===draft){text.value='';fitText();}attempt=null;unconfirmed=false;resetAttachment();status.textContent='Skickat.';window.NSKShellHost?.clean?.(window);
     }catch(error){
       if([401,403].includes(error.status)){block();status.textContent=error.message;}
       else{unconfirmed=true;status.textContent=error.status===429?error.message:'Kunde inte bekräfta att det skickades. Du kan försöka igen.';}
     }finally{sending=false;enable();}
   });
   for(const [button,kind] of [['chatPhoto','image'],['chatCamera','image'],['chatFile','file']]){
-    const picker=byId(button+'Input');byId(button).addEventListener('click',()=>picker.click());
+    const picker=byId(button+'Input');byId(button).addEventListener('click',()=>{picker.click();openMenu(false);});
     picker.addEventListener('change',()=>{const file=picker.files[0];picker.value='';void attach(file,kind);});
   }
   byId('chatRemoveAttachment').addEventListener('click',()=>{resetAttachment();attempt=null;unconfirmed=false;status.textContent='';enable();});
-  text.addEventListener('input',enable);older.addEventListener('click',()=>void refresh(true));
+  text.addEventListener('input',()=>{fitText();enable();});older.addEventListener('click',()=>void refresh(true));
   try{await Auth.init();token=Auth.getToken();}catch{}
   if(!current()){block();return;}
   initPush();

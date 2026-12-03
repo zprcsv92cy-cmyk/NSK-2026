@@ -13,7 +13,15 @@ for(const js of ['auth.js','navigation.js','team-chat.js','team-video.js'])docum
 <body class="team-chat-page">
 <div class="wrap">
 <nav class="mainmenu" aria-label="Huvudnavigation"></nav>
-<section class="home-hero"><div class="home-hero-logo-box"><img class="home-hero-logo" src="../icon-192.png" alt="NSK"></div><div class="home-hero-text"><h1>Lagchatt</h1><p class="home-hero-sub">NSK Team 18 · Endast inloggade lagmedlemmar</p></div></section>
+<header class="home-hero chat-topbar">
+ <div class="chat-identity">
+  <img src="../icon-192.png" width="44" height="44" alt="" class="chat-team-avatar">
+  <div><h1>Lagchatt</h1><p>NSK Team 18</p></div>
+ </div>
+ <button type="button" class="chat-tool" id="chatNotifyToggle" aria-label="Notiser" aria-expanded="false" aria-controls="chatNotificationPanel">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg>
+ </button>
+</header>
 <section class="card no-print" id="meetingCard" aria-labelledby="heading" hidden>
  <div class="nsk-meeting-lobby">
   <div><h2 id="heading">Videomöte i lagchatten</h2><p id="status" role="status" aria-live="polite">Kontrollerar om ett möte pågår…</p></div>
@@ -38,35 +46,45 @@ for(const js of ['auth.js','navigation.js','team-chat.js','team-video.js'])docum
   <p id="shareHelp" class="call-hint">Dela ett fönster, en flik eller hela skärmen. Kameran kan vara på samtidigt.</p>
  </div>
 </section>
-<details class="card chat-notification-settings no-print">
- <summary>Notiser</summary>
+<section class="card chat-notification-settings no-print" id="chatNotificationPanel" aria-label="Notiser" hidden>
+ <h2>Notiser</h2>
  <p class="small">Få en notis även när appen är stängd. På iPhone öppnar du NSK från hemskärmen första gången.</p>
  <label><input id="chatNotifyText" type="checkbox"> Visa en förhandsvisning av meddelandet på den här enheten</label>
  <div class="chat-attachments"><button id="chatEnablePush" type="button" class="nsk-action nsk-action--neutral">Slå på notiser</button>
  <button id="chatDisablePush" type="button" class="nsk-action nsk-action--neutral" hidden>Stäng av notiser här</button></div>
  <p id="chatPushStatus" class="small" role="status" aria-live="polite"></p>
-</details>
+</section>
 <section class="card team-chat-card" aria-label="Gruppchatten">
  <button id="chatOlder" class="nsk-action nsk-action--neutral" type="button" hidden>Visa äldre meddelanden</button>
- <div id="chatFeed" tabindex="0" role="log" aria-label="Meddelanden i lagchatten" aria-live="polite">
-  <p class="small" id="chatEmpty">Hämtar meddelanden…</p>
-  <ol id="chatMessages"></ol>
+ <div class="chat-history">
+  <div id="chatFeed" tabindex="0" role="log" aria-label="Meddelanden i lagchatten" aria-live="polite">
+   <p class="small" id="chatEmpty">Hämtar meddelanden…</p>
+   <ol id="chatMessages"></ol>
+  </div>
+  <button type="button" id="chatLatest" class="chat-jump" hidden>Nya meddelanden ↓</button>
  </div>
  <form id="chatForm">
-  <label for="chatText">Meddelande</label>
-  <div class="chat-attachments" role="group" aria-label="Bifoga till meddelandet">
-   <button id="chatPhoto" type="button" class="nsk-action nsk-action--neutral">Välj bild</button>
-   <button id="chatCamera" type="button" class="nsk-action nsk-action--neutral">Ta bild</button>
-   <button id="chatFile" type="button" class="nsk-action nsk-action--neutral">Bifoga fil</button>
+  <label for="chatText" class="chat-sr-only">Meddelande</label>
+  <div id="chatAttachmentPreview" hidden><img id="chatLocalPhoto" alt="Vald bild" hidden>
+   <span id="chatAttachmentName"></span><button id="chatRemoveAttachment" type="button" class="nsk-action nsk-action--neutral">Ta bort bilagan</button>
+  </div>
+  <div class="chat-composer-tools">
+   <button id="chatMore" type="button" class="chat-tool" aria-label="Bifoga" aria-expanded="false" aria-controls="chatAttachmentMenu">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+   </button>
+   <div id="chatAttachmentMenu" class="chat-attachments" role="group" aria-label="Bifoga till meddelandet" hidden>
+    <button id="chatPhoto" type="button" class="nsk-action nsk-action--neutral">Välj bild</button>
+    <button id="chatCamera" type="button" class="nsk-action nsk-action--neutral">Ta bild</button>
+    <button id="chatFile" type="button" class="nsk-action nsk-action--neutral">Bifoga fil</button>
+   </div>
    <input id="chatPhotoInput" type="file" accept="image/*" hidden>
    <input id="chatCameraInput" type="file" accept="image/*" capture="environment" hidden>
    <input id="chatFileInput" type="file" accept=".pdf,.docx,.xlsx,.pptx" hidden>
   </div>
-  <div id="chatAttachmentPreview" hidden><img id="chatLocalPhoto" alt="Vald bild" hidden>
-   <span id="chatAttachmentName"></span><button id="chatRemoveAttachment" type="button" class="nsk-action nsk-action--neutral">Ta bort bilagan</button>
-  </div>
-  <textarea id="chatText" rows="2" maxlength="1200" autocomplete="off" disabled></textarea>
-  <button id="chatSend" type="submit" class="nsk-action nsk-action--primary" disabled>Skicka</button>
+  <textarea id="chatText" rows="1" maxlength="1200" autocomplete="off" placeholder="Meddelande…" disabled></textarea>
+  <button id="chatSend" type="submit" class="nsk-action nsk-action--primary" aria-label="Skicka" title="Skicka" disabled>
+   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></svg>
+  </button>
  </form>
  <p id="chatStatus" role="status" class="small" aria-live="polite"></p>
 </section>

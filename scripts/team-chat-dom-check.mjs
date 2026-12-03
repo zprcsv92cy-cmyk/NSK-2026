@@ -10,7 +10,7 @@ test('Lagchatt renders safe text, shares a selected PDF and uses separate camera
  const w=dom.window;t.after(()=>w.close());
  await new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));
  const $=id=>w.document.getElementById(id);
- const sent=[],own={id:1};let finishSend;
+ const sent=[],own={id:1};let finishSend,latest,scrollHeight=0;
  w.Auth={init:async()=>({}),getToken:()=> 'synthetic',activeTeam:()=> 'NSK Team 18',getSession:()=>({user:own})};
  w.APP_CONFIG={AUTH_URL:'https://auth.invalid'};
  w.setInterval=()=>0;
@@ -22,13 +22,28 @@ test('Lagchatt renders safe text, shares a selected PDF and uses separate camera
    if(data.text)await new Promise(resolve=>{finishSend=resolve;});
    return Response.json({ok:true,message:{...row,id:sent.length+1,mine:true,text:data.text,...(data.attachment?{attachment:{name:data.attachment.name,kind:data.attachment.kind}}:{})}});
   }
-  return Response.json({ok:true,has_older:false,messages:[row]});
+  return Response.json({ok:true,has_older:false,messages:latest||[row]});
  };
  w.eval(read('team-chat.js'));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
  const until=async fn=>{for(let i=0;i<80;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error($('chatStatus').textContent);};
  await until(()=>!$('chatText').disabled);
  assert.equal($('chatMessages').querySelector('img'),null);
  assert.equal($('chatMessages').querySelector('p').textContent,row.text);
+ assert.equal($('chatMessages').querySelector('.chat-avatar').textContent,'EL');
+ assert.equal($('chatMessages').querySelector('li').hasAttribute('data-day-start'),true);
+ assert.equal($('chatMessages').querySelector('.chat-meta time').textContent,'11:00');
+ assert.equal($('chatAttachmentMenu').hidden,true);
+ $('chatMore').click();
+ assert.equal($('chatAttachmentMenu').hidden,false);
+ assert.equal($('chatMore').getAttribute('aria-expanded'),'true');
+ w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+ assert.equal($('chatAttachmentMenu').hidden,true);
+ assert.equal(w.document.activeElement,$('chatMore'));
+ $('chatNotifyToggle').click();
+ assert.equal($('chatNotificationPanel').hidden,false);
+ $('chatNotifyToggle').click();
+ assert.equal($('chatNotificationPanel').hidden,true);
+
  assert.equal($('chatCameraInput').getAttribute('capture'),'environment');
  const file=new Blob(['%PDF-1.6 test'],{type:'application/pdf'});file.name='Fiktivt.pdf';
  Object.defineProperty($('chatFileInput'),'files',{value:[file]});
@@ -61,5 +76,20 @@ test('Lagchatt renders safe text, shares a selected PDF and uses separate camera
  assert.equal($('chatText').value,'Nästa utkast');
  assert.equal(w.document.activeElement,$('chatText'));
  assert.equal(sent[2].text,'Första meddelandet');
+ // A new message must not pull the reader away from the earlier conversation.
+ const feed=$('chatFeed');
+ Object.defineProperty(feed,'scrollHeight',{get:()=>scrollHeight});
+ scrollHeight=700;feed.scrollTop=180;
+ feed.dispatchEvent(new w.Event('scroll'));
+ latest=[row,{...row,id:7,text:'Nytt medan du läser',sent_at:'2026-12-02T10:00:00Z'}];
+ w.dispatchEvent(new w.Event('focus'));
+ await until(()=>!$('chatLatest').hidden);
+ assert.equal(feed.scrollTop,180);
+ assert.equal(w.localStorage.getItem('nsk_chat_seen_v1:1'),'4');
+ $('chatLatest').click();
+ assert.equal(feed.scrollTop,700);
+ assert.equal($('chatLatest').hidden,true);
+ assert.equal(w.localStorage.getItem('nsk_chat_seen_v1:1'),'7');
+
 
 });
