@@ -15,10 +15,40 @@ const peers=new Map(),output={audio:null,video:null,screen:null},busy={audio:fal
 const kinds=['audio','video','screen'];
 const canShare=typeof navigator.mediaDevices?.getDisplayMedia==='function';
 const meeting=$('meetingCard'),full=$('fullscreen');
-let inlineFull=false;
+let inlineFull=false,meetingClock=0,meetingStart=0,pinnedId=null;
+const tiles=$('tiles'),meta=$('meetingMeta'),clock=$('meetingClock');
+function controlsLabel(button,name,label){
+ button.setAttribute('aria-label',name);button.title=name;
+ const text=button.querySelector('[data-control-label]');if(label&&text)text.textContent=label;
+}
+function tickClock(){
+ const seconds=Math.max(0,Math.floor((Date.now()-meetingStart)/1000));
+ clock.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+}
+function pinLayout(){
+ let selected=false;
+ for(const tile of tiles.children){
+  const pinned=tile.dataset.id===pinnedId,button=tile.querySelector('.meeting-pin');
+  tile.classList.toggle('is-pinned',pinned);selected||=pinned;
+  if(button){
+   button.setAttribute('aria-pressed',String(pinned));
+   controlsLabel(button,(pinned?'Lossa ':'Fäst ')+tile.dataset.name);
+  }
+ }
+ if(!selected)pinnedId=null;
+ tiles.classList.toggle('has-pinned',selected);
+ tiles.dataset.count=String(tiles.children.length);
+}
+function meetingIcon(paths){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+ for(const [key,value] of Object.entries({'aria-hidden':'true',viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round'}))svg.setAttribute(key,value);
+ path.setAttribute('d',paths);svg.append(path);return svg;
+}
+function displayMic(view,active){view.tile.classList.toggle('is-muted',!active);view.mic.hidden=active;}
+
 const inFullscreen=()=>inlineFull||document.fullscreenElement===meeting;
 function paintFull(){
- const active=inFullscreen();full.setAttribute('aria-pressed',String(active));full.textContent=active?'Avsluta helskärm':'Helskärm';
+ const active=inFullscreen();full.setAttribute('aria-pressed',String(active));controlsLabel(full,active?'Avsluta helskärm':'Helskärm',active?'Minimera':'Helskärm');
 }
 function setInlineFull(active){
  inlineFull=active;meeting.classList.toggle('is-app-fullscreen',active);document.body.classList.toggle('app-fullscreen',active);
@@ -90,14 +120,24 @@ function statusForConnections(){
 }
 function videoTile(person,mine){
  const tile=document.createElement('div'),avatar=document.createElement('span'),tag=document.createElement('p'),v=document.createElement('video');
- tile.className='tile';tile.dataset.participant=person.seat;
- avatar.className='avatar';avatar.textContent='T'+person.seat;
- tag.className='tag';tag.textContent=(person.name||'Lagmedlem')+(mine?' (du)':'');
+ tile.className='tile is-muted';tile.dataset.participant=person.seat;tile.dataset.id=person.id;tile.dataset.name=person.name||'Lagmedlem';
+ avatar.className='avatar';
+ avatar.textContent=tile.dataset.name.trim().split(/\s+/).slice(0,2).map(x=>Array.from(x)[0]||'').join('').toLocaleUpperCase('sv-SE')||'?';avatar.setAttribute('aria-hidden','true');
+ const fullName=tile.dataset.name+(mine?' (du)':'');
+ tag.className='tag';
+ const name=document.createElement('span'),mic=document.createElement('span');
+ name.className='meeting-person-name';name.textContent=fullName;name.title=fullName;
+ mic.className='meeting-muted';mic.setAttribute('role','img');mic.setAttribute('aria-label','Mikrofon av');mic.title='Mikrofon av';
+ mic.append(meetingIcon('M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3Zm-7-3a7 7 0 0 0 14 0m-7 7v3M3 3l18 18'));
+ tag.append(name,mic);
  v.autoplay=true;v.playsInline=true;v.setAttribute('playsinline','');
  if(mine){v.muted=true;v.classList.add('self');}
- v.setAttribute('aria-label',tag.textContent);
- tile.append(avatar,v,tag);$('tiles').append(tile);
- return {tile,v,tag};
+ v.setAttribute('aria-label',fullName);
+ const pin=document.createElement('button');pin.type='button';pin.className='meeting-pin';
+ pin.append(meetingIcon('m16 3 5 5-3 1-3 4v3l-2 2-3-3-5 5m5-5-4-4 2-2h3l4-3 1-3Z'));
+ pin.addEventListener('click',()=>{pinnedId=pinnedId===person.id?null:person.id;pinLayout();});
+ tile.append(avatar,v,tag,pin);tiles.append(tile);pinLayout();
+ return {tile,v,tag,mic};
 }
 function play(tile){
  if(!tile?.v.srcObject)return;
@@ -110,28 +150,33 @@ function screenTile(person,mine){
  tag.className='tag';tag.textContent=mine?'Du delar skärm':(person.name||'Lagmedlem')+' delar skärm';
  v.autoplay=true;v.playsInline=true;v.setAttribute('playsinline','');v.muted=true;
  v.setAttribute('aria-label',tag.textContent);
+ const showFirstFrame=()=>{if(!tile.hidden&&v.readyState>=2&&v.videoWidth>0)v.classList.add('playing');};
+ v.addEventListener('loadeddata',showFirstFrame);v.addEventListener('playing',showFirstFrame);
  tile.append(avatar,v,tag);$('screens').append(tile);return {tile,v,tag};
 }
 function syncStage(){
- $('presentation').hidden=!$('screens').querySelector('.tile:not([hidden])');
+ const shown=Boolean($('screens').querySelector('.tile:not([hidden])'));
+ $('presentation').hidden=!shown;meeting.classList.toggle('is-presenting',shown);
+ $('screens').dataset.count=String($('screens').querySelectorAll('.tile:not([hidden])').length);
 }
 function paintScreen(view,on){
  if(!view)return;
- view.tile.hidden=!on;view.v.classList.toggle('playing',!!on&&!!view.v.srcObject);
+ view.tile.hidden=!on;view.v.classList.toggle('playing',!!on&&!!view.v.srcObject&&view.v.readyState>=2&&view.v.videoWidth>0);
  if(on&&view.v.srcObject)play(view);syncStage();
 }
 function buttonState(kind){
  if(kind==='screen'){
-  const b=$('share');b.textContent=output.screen?'Sluta dela':'Dela skärm';
+  const b=$('share');controlsLabel(b,output.screen?'Sluta dela':'Dela skärm',output.screen?'Sluta dela':'Dela');
   b.setAttribute('aria-pressed',String(!!output.screen));b.disabled=!canShare||busy.screen;return;
  }
  const b=$(kind==='audio'?'mic':'cam'),word=kind==='audio'?'mikrofon':'kamera';
- b.textContent=(output[kind]?'Stäng av ':'Slå på ')+word;
+ controlsLabel(b,(output[kind]?'Stäng av ':'Slå på ')+word);
  b.setAttribute('aria-pressed',String(!!output[kind]));b.disabled=busy[kind];
 }
 function announce(id){send({type:'media',to:id,audio:!!output.audio,video:!!output.video,screen:!!output.screen});}
 async function setTrack(kind,track){
  output[kind]=track;
+ if(preview&&kind==='audio')displayMic(preview,!!track);
  if(kind==='screen'&&localScreen){
   localScreen.v.srcObject=track?new MediaStream([track]):null;paintScreen(localScreen,!!track);
  }
@@ -161,7 +206,7 @@ async function toggle(kind){
 }
 function removePeer(id){
  const p=peers.get(id);if(!p)return;
- peers.delete(id);clearTimeout(p.timer);p.pc.close();p.view.v.srcObject=null;p.view.tile.remove();p.screenView.v.srcObject=null;p.screenView.tile.remove();syncStage();statusForConnections();
+ peers.delete(id);clearTimeout(p.timer);p.pc.close();p.view.v.srcObject=null;p.view.tile.remove();pinLayout();p.screenView.v.srcObject=null;p.screenView.tile.remove();syncStage();statusForConnections();
 }
 function enqueue(p,job){
  p.chain=p.chain.then(()=>peers.get(p.id)===p?job():undefined).catch(()=>{
@@ -198,7 +243,9 @@ function linkPeer(person){
 function onSignal(data){
  if(data.type==='welcome'){
   clearTimeout(joinTimer);self=data.self;
-  joining=false;$('heading').textContent='Videomöte pågår';$('join').hidden=true;$('call').hidden=false;
+  joining=false;$('heading').textContent='Videomöte';$('join').hidden=true;$('call').hidden=false;
+  meta.hidden=false;meeting.classList.add('is-in-call');
+  meetingStart=Date.now();tickClock();meetingClock=setInterval(tickClock,1000);
   preview=videoTile(self,true);localScreen=screenTile(self,true);buttonState('screen');statusForConnections();
   for(const person of data.peers)linkPeer(person);
   passTimer=setInterval(async()=>{
@@ -210,7 +257,7 @@ function onSignal(data){
  if(data.type==='leave'){removePeer(data.id);return;}
  const p=peers.get(data.from);if(!p)return;
  if(data.type==='media'){
-  p.view.v.classList.toggle('playing',data.video===true);if(data.audio||data.video)play(p.view);p.screenOn=data.screen===true;paintScreen(p.screenView,p.screenOn);return;
+  p.view.v.classList.toggle('playing',data.video===true);displayMic(p.view,data.audio===true);if(data.audio||data.video)play(p.view);p.screenOn=data.screen===true;paintScreen(p.screenView,p.screenOn);return;
  }
  const pc=p.pc;
  enqueue(p,async()=>{
@@ -233,15 +280,15 @@ function onSignal(data){
 }
 function end(note){
  const live=ws;ws=null;self=null;callToken=null;joining=false;generation++;
- clearInterval(passTimer);clearTimeout(joinTimer);
+ clearInterval(passTimer);clearInterval(meetingClock);clearTimeout(joinTimer);
  if(live){try{live.close(1000);}catch{}}
  for(const id of [...peers.keys()])removePeer(id);
  for(const kind of kinds){output[kind]?.stop();output[kind]=null;busy[kind]=false;buttonState(kind);}
- if(preview)preview.v.srcObject=null;preview=null;$('tiles').replaceChildren();$('play').hidden=true;
+ if(preview)preview.v.srcObject=null;preview=null;pinnedId=null;tiles.replaceChildren();pinLayout();$('play').hidden=true;
  if(localScreen)localScreen.v.srcObject=null;localScreen=null;$('screens').replaceChildren();syncStage();
  if(inlineFull)setInlineFull(false);
  if(document.fullscreenElement===meeting)void document.exitFullscreen().catch(()=>{});
- $('call').hidden=true;$('join').hidden=false;
+ $('call').hidden=true;meta.hidden=true;meeting.classList.remove('is-in-call');$('join').hidden=false;
  paintLobby();status(note);$('status').dataset.lobby='false';
  if(visible())void refresh(true);
 }

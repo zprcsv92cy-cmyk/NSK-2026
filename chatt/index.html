@@ -24,7 +24,14 @@ for(const js of ['auth.js','navigation.js','team-chat.js','team-video.js'])docum
 </header>
 <section class="card no-print" id="meetingCard" aria-labelledby="heading" hidden>
  <div class="nsk-meeting-lobby">
-  <div><h2 id="heading">Videomöte i lagchatten</h2><p id="status" role="status" aria-live="polite">Kontrollerar om ett möte pågår…</p></div>
+  <div class="meeting-heading">
+   <h2 id="heading">Videomöte i lagchatten</h2>
+   <p id="status" role="status" aria-live="polite">Kontrollerar om ett möte pågår…</p>
+  </div>
+  <div id="meetingMeta" class="meeting-meta" hidden>
+   <span class="meeting-live"><span aria-hidden="true"></span>I möte</span>
+   <span class="meeting-elapsed"><span class="chat-sr-only">Samtalstid: </span><span id="meetingClock">0:00</span></span>
+  </div>
   <button class="nsk-action nsk-action--primary" id="join" disabled>Starta videomöte</button>
  </div>
  <div id="call" hidden>
@@ -36,12 +43,12 @@ for(const js of ['auth.js','navigation.js','team-chat.js','team-video.js'])docum
   <div id="tiles" class="tiles" aria-label="Deltagare"></div>
   </div>
   <div class="controls" role="group" aria-label="Samtalskontroller">
-   <button id="mic" aria-pressed="false">Slå på mikrofon</button>
-   <button id="cam" aria-pressed="false">Slå på kamera</button>
-   <button id="play" hidden>Aktivera ljud och bild</button>
-   <button id="share" aria-pressed="false" aria-describedby="shareHelp">Dela skärm</button>
-   <button id="fullscreen" aria-pressed="false">Helskärm</button>
-   <button id="leave" class="danger">Lämna mötet</button>
+   <button id="mic" type="button" class="meeting-control meeting-device" aria-label="Slå på mikrofon" title="Slå på mikrofon" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3Zm-7-3a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/><path class="meeting-icon-off" d="M3 3l18 18"/></svg><span data-control-label>Mikrofon</span></button>
+   <button id="cam" type="button" class="meeting-control meeting-device" aria-label="Slå på kamera" title="Slå på kamera" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/><path class="meeting-icon-off" d="M3 3l18 18"/></svg><span data-control-label>Kamera</span></button>
+   <button id="play" type="button" class="meeting-control meeting-play" aria-label="Aktivera ljud och bild" title="Aktivera ljud och bild" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v16l15-8L5 4Z"/></svg><span data-control-label>Aktivera ljud och bild</span></button>
+   <button id="share" type="button" class="meeting-control " aria-label="Dela skärm" title="Dela skärm" aria-pressed="false" aria-describedby="shareHelp"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m-3-9 3-3 3 3m-3-3v5"/></svg><span data-control-label>Dela</span></button>
+   <button id="fullscreen" type="button" class="meeting-control " aria-label="Helskärm" title="Helskärm" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H3v6m12-6h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span data-control-label>Helskärm</span></button>
+   <button id="leave" type="button" class="meeting-control danger" aria-label="Lämna mötet" title="Lämna mötet"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15v-3c0-2 4-4 9-4s9 2 9 4v3h-5v-3a11 11 0 0 0-8 0v3H3Z"/></svg><span data-control-label>Lämna</span></button>
   </div>
   <p id="shareHelp" class="call-hint">Dela ett fönster, en flik eller hela skärmen. Kameran kan vara på samtidigt.</p>
  </div>
