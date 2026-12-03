@@ -3,6 +3,7 @@ window.APP_CONFIG = {
   POOL_FLOW_ENABLED: true,
   API_URL: "https://nsk-api.peter-hasselberg.workers.dev",
   // Isolated auth service: personal sessions never go to the legacy API.
+  VIDEO_URL: "https://nsk-video.peter-hasselberg.workers.dev",
   AUTH_URL: "https://nsk-auth.peter-hasselberg.workers.dev",
   // Enable only after the scoped API Worker is deployed and verified.
   REQUIRE_SCOPED_ROSTER_READS: true,

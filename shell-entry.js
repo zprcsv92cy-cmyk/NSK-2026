@@ -35,14 +35,18 @@
  const nativeFetch=window.fetch;
  window.fetch=async function(input,options){
   const method=String(options?.method||(input instanceof Request?input.method:'GET')).toUpperCase(),write=!['GET','HEAD','OPTIONS'].includes(method);
-  const personalMenu=String(input instanceof Request?input.url:input).split('?')[0]===String(window.APP_CONFIG?.AUTH_URL||'').replace(/\/$/,'')+'/api/auth/navigation';
+  const requestUrl=String(input instanceof Request?input.url:input).split('?')[0];
+  const personalMenu=requestUrl===String(window.APP_CONFIG?.AUTH_URL||'').replace(/\/$/,'')+'/api/auth/navigation';
+  const videoBase=window.APP_CONFIG?.VIDEO_URL;
+  // Meeting presence and renewals don't change or block other app views.
+  if(videoBase&&(requestUrl===videoBase+'/meeting'||requestUrl.startsWith(videoBase+'/meeting/')))return nativeFetch.call(this,input,options);
   if(write)host.writing(window,1);else if(!personalMenu)host.reading?.(window,1);
   try{const response=await nativeFetch.call(this,input,options);if(write&&response.ok&&!personalMenu)host.changed(window);return response;}
   finally{if(write)host.writing(window,-1);else if(!personalMenu)host.reading?.(window,-1);}
  };
  let ready=false,observer;
  const visible=()=>{if(!ready&&document.readyState!=='loading'&&document.documentElement.style.visibility!=='hidden'){ready=true;host.ready(window);}};
- const report=()=>{host.fullscreen(window,document.body?.classList.contains('rink-fullscreen')===true);visible();};
+ const report=()=>{host.fullscreen(window,document.body?.matches('.rink-fullscreen,.app-fullscreen')===true);visible();};
  observer=new MutationObserver(report);observer.observe(document.documentElement,{attributes:true,attributeFilter:['style'],subtree:false});
  document.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('click',event=>{

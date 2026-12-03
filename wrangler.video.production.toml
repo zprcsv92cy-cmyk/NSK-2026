@@ -1,0 +1,20 @@
+name = "nsk-video"
+main = "worker/team-video.mjs"
+compatibility_date = "2026-10-25"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[services]]
+binding = "AUTH_SERVICE"
+service = "nsk-auth"
+
+[[durable_objects.bindings]]
+name = "VIDEO_ROOM"
+class_name = "VideoRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["VideoRoom"]
