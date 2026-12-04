@@ -662,7 +662,7 @@
       const countsDiffer=importSourceCount&&(matchedPlayers!==importSourceCount.players||matchedStaff!==importSourceCount.staff);
       const countWarning=!importSourceCount?' Antalet anmälda kunde inte avläsas.':
         countsDiffer?' Svenskalag anger '+importSourceCount.players+' spelare och '+importSourceCount.staff+' ledare/funktionärer.':'';
-      const leaderNote=ignoredLeaders?' '+ignoredLeaders+' lagledare identifierade, tas inte med i träningsplaneringen.':'';
+      const leaderNote=ignoredLeaders?' '+ignoredLeaders+' lagledare säkert identifierade, tas inte med i träningsplaneringen.':'';
       if(countsDiffer||(fromImage&&!importSourceCount&&!cropped)){
         importMatches=[];
         $('trainingImportStatus').textContent=matchedSummary+countWarning+' Importen stoppades. Kontrollera att hela Kommer-listan finns med.';
