@@ -31,6 +31,8 @@ html[data-nsk-theme="arena"] body .archive-sources button[aria-pressed=true]{bac
 .archive-status:empty{display:none}
 #exerciseArchiveMain[hidden],#icePlannerPage[hidden],#iceResult[hidden]{display:none!important}
 .ice-card{padding:14px!important;margin-bottom:12px}
+#iceResult{scroll-margin-block-start:12px}
+#iceSelectedDrillAction[hidden]{display:none!important}
 .ice-card h2{margin:0 0 8px;font-size:1.13rem}
 .ice-brief{margin:0 0 10px}
 .ice-brief>summary{cursor:pointer;min-height:44px;padding:10px 0;box-sizing:border-box;font-weight:650}
@@ -206,7 +208,6 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
 <div id="iceBriefReport" class="ice-feedback" role="status" hidden><p id="iceBriefReadout"></p><p id="iceBriefKept"></p><ul id="iceBriefIssues"></ul></div></details>
 <div class="ice-feedback" id="iceSelectedDrill" hidden>
 <strong id="iceSelectedDrillTitle"></strong><p id="iceSelectedDrillInfo" class="archive-status"></p>
-<button type="button" class="nsk-action nsk-action--neutral" id="iceUseSelectedDrill" hidden>Lägg in i öppet pass</button>
 </div>
 <form id="iceForm">
 <div class="ice-inputs">
@@ -221,7 +222,13 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
 <p id="iceStatus" class="archive-status" role="status" aria-live="polite"></p>
 </section>
 <section class="card ice-card" id="iceResult" aria-labelledby="iceResultHeading" hidden>
-<h2 id="iceResultHeading" tabindex="-1">Ditt ispass</h2><p id="icePlanSummary" class="ice-summary"></p><p id="iceRotation" class="ice-rotation"></p><p id="iceFocusHint" class="ice-rotation" hidden></p>
+<h2 id="iceResultHeading" tabindex="-1">Ditt ispass</h2>
+<div class="ice-feedback" id="iceSelectedDrillInPlan" hidden>
+<strong id="iceSelectedDrillInPlanTitle"></strong>
+<div class="ice-actions" id="iceSelectedDrillAction"><button type="button" class="nsk-action nsk-action--primary" id="iceUseSelectedDrill" aria-describedby="iceSelectedDrillInPlanTitle">Lägg in i öppet pass</button></div>
+<p class="archive-status" id="iceSelectedDrillResult" role="status"></p>
+</div>
+<p id="icePlanSummary" class="ice-summary"></p><p id="iceRotation" class="ice-rotation"></p><p id="iceFocusHint" class="ice-rotation" hidden></p>
 <div id="iceMismatch" class="ice-feedback ice-mismatch" hidden>
 <strong>Valen har ändrats</strong><ul id="iceMismatchFields"></ul>
 <p>Det gamla förslaget är kvar. Skapa ett nytt innan du sparar, eller återställ formuläret till förslagets val.</p>

@@ -54,3 +54,32 @@ test('local practice planner does not save until explicitly instructed, and reop
   await new Promise(resolve=>setImmediate(resolve));
  }finally{w.close();}
 });
+
+test('opening a saved pass reveals the selected exercise action in the pass without saving changes',async()=>{
+ const dom=new JSDOM(read('ovningsarkiv/index.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''),{
+  url:'https://test.invalid/ovningsarkiv/?visa=ispass&mall=tvapass-till-mal&niva=U9&grupp=8&isyta=quarter',runScripts:'outside-only'});
+ const w=dom.window,$=id=>w.document.getElementById(id);
+ try{
+  await new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+  w.localStorage.setItem('nsk_ispass_local_v1',JSON.stringify([{id:'demo',title:'Testpass',plan:{settings:{age:'U9',players:8,minutes:45,stations:1,focus:'pass'},exercises:[]}}]));
+  let reveals=0;$('iceResult').scrollIntoView=()=>reveals++;
+  for(const name of ['rink-exercise-library.js','nsk-drill-templates.js','ice-practice-planner.js'])w.eval(read(name));
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+  const before=w.localStorage.getItem('nsk_ispass_local_v1');
+  const panel=$('iceSelectedDrillInPlan'),button=$('iceUseSelectedDrill');
+  assert.equal(panel.hidden,true);
+  $('iceSaved').querySelector('button').click();
+  assert.equal(reveals,1);
+  assert.equal(w.document.activeElement.id,'iceResultHeading');
+  assert.equal(panel.hidden,false);
+  assert.ok($('iceResult').contains(button));
+  assert.equal($('iceSelectedDrillAction').hidden,false);
+  assert.equal($('iceSelectedDrillInPlanTitle').textContent,'Två pass före mål');
+  button.click();
+  assert.match($('iceSelectedDrillResult').textContent,/finns i avslut/);
+  assert.equal($('iceSelectedDrillAction').hidden,true);
+  assert.equal(w.localStorage.getItem('nsk_ispass_local_v1'),before);
+  $('iceSave').click();
+  assert.equal(JSON.parse(w.localStorage.getItem('nsk_ispass_local_v1'))[0].plan.exercises.at(-1).title,'Två pass före mål');
+ }finally{w.close();}
+});

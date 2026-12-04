@@ -168,7 +168,12 @@
   let plan=null,savedId=null,dirty=false,drawings=[],pending=null;
   const catalog=window.NSKDrillTemplates,template=catalog?.get(params.get('mall'));
   const selectedPanel=$('iceSelectedDrill'),selectedButton=$('iceUseSelectedDrill');
-  let loadingCopy=Boolean(template&&params.has('ritning'));
+  let loadingCopy=Boolean(template&&params.has('ritning')),additionError='';
+  const selectedInPlan=$('iceSelectedDrillInPlan'),selectedResult=$('iceSelectedDrillResult');
+  function revealPlan(){
+   $('iceResultHeading').focus({preventScroll:true});
+   $('iceResult').scrollIntoView?.({block:'start'});
+  }
   const message=text=>{$('iceStatus').textContent=text;};
   const saveStatus=text=>{$('iceSaveStatus').textContent=text;};
   const readForm=()=>({age:$('iceAge').value,players:Number($('icePlayers').value),minutes:Number($('iceMinutes').value),stations:Number($('iceStations').value),focus:$('iceFocus').value});
@@ -225,7 +230,13 @@
    $('iceSelectedDrillInfo').textContent=loadingCopy?'Hämtar ritningen från den här enheten.':pending?
     catalog.iceLabel(template.ice)+' · '+template.min+'–'+template.max+' spelare. Föreslå ett nytt pass eller öppna ett sparat nedan.':
     'Kopian finns inte sparad på den här enheten. Gå tillbaka till Övningsarkivet och öppna mallen igen.';
-   selectedButton.hidden=!pending||!plan;
+   if(!selectedInPlan)return;
+   selectedInPlan.hidden=!pending||!plan;
+   if(selectedInPlan.hidden)return;
+   const alreadyAdded=plan.exercises.some(e=>e.id===pending.id);
+   $('iceSelectedDrillInPlanTitle').textContent=pending.title;
+   $('iceSelectedDrillAction').hidden=alreadyAdded;
+   selectedResult.textContent=alreadyAdded?'Övningen finns i passet.':additionError;
   }
   function renderPlan(){
    if(!plan)return;
@@ -293,9 +304,10 @@
       if(old.length===baseline.exercises.length)baseline.exercises=baseline.exercises.map((entry,i)=>{
        const saved=old[i];return typeof saved?.id==='string'&&typeof saved?.title==='string'?saved:entry;
       });
-      plan=baseline;savedId=item.id;dirty=false;saveStatus('');
+      plan=baseline;savedId=item.id;dirty=false;additionError='';saveStatus('');
       setForm(plan.settings);$('iceTitle').value=item.title;
       renderPlan();message('Passet är öppnat.');
+      if(template&&(pending||loadingCopy))revealPlan();
      }catch(error){message(error.message);}
     }),button('Ta bort',()=>{
      if(!confirm('Ta bort ”'+item.title+'” från den här enheten?'))return;
@@ -329,11 +341,10 @@
     if(loadingCopy)return;
     const proposal=recommend(readForm());if(!canDiscard())return;
     const added=pending?insertSelected(proposal):null;
-    plan=added?.next||proposal;savedId=null;dirty=true;saveStatus('');
+    plan=added?.next||proposal;savedId=null;dirty=true;additionError='';saveStatus('');
     $('iceTitle').value='Ispass '+ages[plan.settings.age]+' · '+focuses[plan.settings.focus].toLocaleLowerCase('sv-SE');
     renderPlan();message(added?pending.title+' finns i '+added.label.toLocaleLowerCase('sv-SE')+'. Inget ispass har sparats.':'Utkast klart. Inget har sparats.');
-    if(added)$('iceResult').scrollIntoView?.({block:'start'});
-    $('iceResultHeading').focus({preventScroll:true});
+    if(added)revealPlan();else $('iceResultHeading').focus({preventScroll:true});
    }catch(error){message(error.message);}
   });
   $('iceSave').addEventListener('click',()=>{
@@ -357,12 +368,11 @@
    selectedButton.addEventListener('click',()=>{
     try{
      if(!plan||!pending)return;
-     if(showMismatch()){message('Använd det öppna passets val eller skapa ett nytt förslag först.');return;}
-     const added=insertSelected(plan);plan=added.next;dirty=true;saveStatus('');
-     renderPlan();message(pending.title+' finns i '+added.label.toLocaleLowerCase('sv-SE')+'. Spara när du är klar.');
-     $('iceResult').scrollIntoView?.({block:'start'});
-     $('iceResultHeading').focus({preventScroll:true});
-    }catch(error){message(error.message);}
+     if(showMismatch())throw Error('Använd det öppna passets val eller skapa ett nytt förslag först.');
+     const added=insertSelected(plan);plan=added.next;dirty=true;additionError='';saveStatus('');
+     renderPlan();selectedResult.textContent=pending.title+' finns i '+added.label.toLocaleLowerCase('sv-SE')+'. Spara när du är klar.';
+     revealPlan();
+    }catch(error){additionError=error.message;showSelected();}
    });
    if(loadingCopy){
     const reader=window.NSKRinkArchive;
