@@ -2932,8 +2932,8 @@ window.NSK2App = (() => {
       <div class="matchvy-info-row">Start: <strong>${esc(row?.start_time || "—")}</strong></div>
     `);
     const names = (shift) => (Array.isArray(shift?.players_json) ? shift.players_json : [])
-      .map((id) => shortName(playerMap[String(id)] || "—"))
-      .join("<br>") || "—";
+      .map((id) => '<span class="nsk-shift-player">'+esc(shortName(playerMap[String(id)] || "—"))+'</span>')
+      .join("") || "—";
     setHtml("currentPlayers", names(current));
     setHtml("nextPlayers", names(next));
   }

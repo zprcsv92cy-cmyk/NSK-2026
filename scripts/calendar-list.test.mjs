@@ -10,3 +10,13 @@ test('calendar interleaves pools and training and puts completed activities afte
  assert.deepEqual(Array.from(result,item=>item.date),['20261027','20261107','20261108','20261025','20261024']);
  assert.equal(entries[0].date,'20261108');
 });
+
+test('start card points at the first valid uncompleted calendar activity',()=>{
+ const next=context.window.NSKCalendarList.nextActivity;
+ const past={kind:'training',date:'20261101',time:'19:00',finished:true};
+ const bad={kind:'training',date:'',time:'',finished:false};
+ const first={kind:'pool',date:'20261108',time:'09:00',finished:false};
+ const second={kind:'training',date:'20261108',time:'18:00',finished:false};
+ assert.equal(next([second,past,bad,first]),first);
+ assert.equal(next([past,bad]),null);
+});
