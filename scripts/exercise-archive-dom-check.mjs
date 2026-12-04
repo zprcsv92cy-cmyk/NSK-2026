@@ -11,7 +11,7 @@ test('exercise archive opens compactly, filters all catalog entries, separates f
  try{
   await new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));
   // An unavailable file store must not prevent use of the public exercise index.
-  w.eval(read('hockeyakademin-catalog.js'));w.eval(read('exercise-archive.js'));
+  w.eval(read('hockeyakademin-catalog.js'));w.eval(read('rink-exercise-library.js'));w.eval(read('exercise-archive.js'));
   w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
   const button=source=>w.document.querySelector('[data-exercise-source="'+source+'"]');
   assert.equal($('exerciseUpload').hidden,true);

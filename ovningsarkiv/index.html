@@ -11,7 +11,7 @@
 <title>Övningsarkiv – NSK</title><meta name="theme-color" content="#b11226">
 <script src="../version.js?v=872"></script>
 <script>document.write('<script src="../print-view.js?v='+window.NSK_VERSION+'" defer><\/script>');</script>
-<script>document.write('<link rel="stylesheet" href="../app.css?v='+window.NSK_VERSION+'">');document.write('<script src="../auth.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-rink-preview.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../hockeyakademin-catalog.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../rink-archive-record.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-backup.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-archive.js?v='+window.NSK_VERSION+'"><\/script>');</script>
+<script>document.write('<link rel="stylesheet" href="../app.css?v='+window.NSK_VERSION+'">');document.write('<script src="../auth.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-rink-preview.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../hockeyakademin-catalog.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../rink-archive-record.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-backup.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../rink-exercise-library.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-archive.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../ice-practice-planner.js?v='+window.NSK_VERSION+'"><\/script>');</script>
 <style>
 .archive-top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 14px}
 .archive-top h1{margin:0;font-size:clamp(1.55rem,4vw,2rem)}
@@ -29,6 +29,30 @@ html[data-nsk-theme="arena"] body .archive-sources button[aria-pressed=true]{bac
 .archive-filter>summary{color:inherit;font-weight:650}
 .archive-status{margin:0;color:var(--arena-muted,#c2c9d4);font-size:.86rem}
 .archive-status:empty{display:none}
+#exerciseArchiveMain[hidden],#icePlannerPage[hidden],#iceResult[hidden]{display:none!important}
+.ice-card{padding:14px!important;margin-bottom:12px}
+.ice-card h2{margin:0 0 8px;font-size:1.13rem}
+.ice-brief{margin:0 0 10px}
+.ice-brief>summary{cursor:pointer;min-height:44px;padding:10px 0;box-sizing:border-box;font-weight:650}
+.ice-inputs,.ice-exercises{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ice-inputs label,.ice-brief label,.ice-exercise label,.ice-save label{display:grid;gap:4px;min-width:0;font-size:.86rem}
+.ice-inputs input,.ice-inputs select,.ice-brief textarea,.ice-exercise select,.ice-save input{width:100%;min-width:0;box-sizing:border-box;min-height:44px;font-size:16px;margin:0}
+.ice-inputs label:last-child{grid-column:1/-1}
+.ice-actions,.ice-save{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:10px 0 0}
+.ice-actions>*{width:auto;min-height:44px;margin:0;box-sizing:border-box;font-size:.83rem}
+.ice-actions a{display:inline-flex;align-items:center;text-decoration:none;padding:8px 10px}
+.ice-summary{font-weight:700;margin:4px 0}
+.ice-rotation,.ice-exercise-note{color:var(--arena-muted,#c2c9d4);font-size:.87rem;margin:6px 0}
+.ice-exercise{border:1px solid var(--arena-border,var(--line));border-radius:11px;padding:10px;overflow-wrap:anywhere;min-width:0}
+.ice-exercise h3{margin:0;font-size:.87rem;color:var(--arena-muted,#c2c9d4)}
+.ice-exercise-title{font-weight:700;margin:4px 0}
+.ice-save label{flex:1 1 190px}
+.ice-saved-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.ice-saved-row strong{flex:1 1 160px}
+#iceSaved{list-style:none;padding:0}
+#iceStatus:not(:empty),#iceSaveStatus:not(:empty){margin-top:8px}
+@media(max-width:630px){.ice-exercises{grid-template-columns:1fr}}
+
 .archive-filterline{display:grid}.archive-filterline>*{grid-area:1/1}.archive-filterline>.archive-status{justify-self:end;align-self:start;margin:11px 0 0;pointer-events:none}.archive-filter>summary{padding-right:7rem}
 .archive-search:has(.archive-filter[open]){position:static}
 .archive-section{margin:0 0 16px}
@@ -89,8 +113,9 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
 <script>document.write('<link rel="stylesheet" href="../arena-theme.css?v='+window.NSK_VERSION+'">');</script>
 </head><body><div class="wrap">
 <nav class="mainmenu"><a href="../startsida/">Kalender</a><a href="../truppen/">Truppen</a><a href="../traningsgrupper/">Träningsgrupper</a><a class="active" href="../ovningsarkiv/">Övningsarkiv</a><a href="../mittkonto/">Mitt konto</a></nav>
-<header class="archive-top"><h1>Övningsarkiv</h1><div class="archive-quick no-print">
-<a class="nsk-action nsk-action--primary archive-source-link" href="../ritverktyg/">Rita övning</a>
+<div id="exerciseArchiveMain"><header class="archive-top"><h1>Övningsarkiv</h1><div class="archive-quick no-print">
+<a class="nsk-action nsk-action--primary archive-source-link" href="?visa=ispass">Bygg ispass</a>
+<a class="nsk-action nsk-action--neutral archive-source-link" href="../ritverktyg/">Rita övning</a>
 <button id="exerciseUploadToggle" class="nsk-action nsk-action--neutral" type="button" aria-expanded="false" aria-controls="exerciseUpload">Lägg till fil</button>
 </div></header>
 <section class="archive-search no-print" aria-label="Sök och filtrera övningar">
@@ -141,6 +166,32 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
 <div id="exerciseAcademyList" class="archive-list"></div>
 <button type="button" id="exerciseMore" class="archive-pager no-print" hidden>Visa fler övningar</button>
 </section>
+</div>
+<main id="icePlannerPage" hidden>
+<header class="archive-top"><div><p class="archive-status">NSK Tränarassistent</p><h1>Bygg ispass</h1></div><div class="archive-quick"><a id="iceBack" class="nsk-action nsk-action--neutral" href="./">Till övningsarkivet</a></div></header>
+<section class="card ice-card" aria-label="Val för ispasset">
+<details class="ice-brief"><summary>Beskriv passet med egna ord</summary><label>Träningsbeskrivning<textarea id="iceBrief" maxlength="220" rows="2" placeholder="45 minuter för 16 U9-spelare, två stationer, fokus på passningar"></textarea></label><div class="ice-actions"><button type="button" id="iceBriefRead" class="nsk-action nsk-action--neutral">Läs in val</button></div></details>
+<form id="iceForm">
+<div class="ice-inputs">
+<label>Ålder<select id="iceAge"><option>TKH</option><option selected>U9</option><option>U10</option><option>U11</option><option>U12</option><option value="U13">U13–U16</option><option value="Junior">Junior/senior</option></select></label>
+<label>Spelare<input id="icePlayers" type="number" inputmode="numeric" min="4" max="40" value="16" required></label>
+<label>Minuter på is<input id="iceMinutes" type="number" inputmode="numeric" min="20" max="120" value="45" required></label>
+<label>Stationer<select id="iceStations"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
+<label>Fokus<select id="iceFocus"><option value="pass">Passningar</option><option value="skate">Skridskoåkning</option><option value="puck">Puckkontroll</option><option value="shoot">Skott</option><option value="game">Smålagsspel</option></select></label>
+</div>
+<div class="ice-actions"><button type="submit" class="nsk-action nsk-action--primary">Föreslå ispass</button></div></form>
+<p id="iceStatus" class="archive-status" role="status" aria-live="polite"></p>
+</section>
+<section class="card ice-card" id="iceResult" aria-labelledby="iceResultHeading" hidden>
+<h2 id="iceResultHeading" tabindex="-1">Ditt ispass</h2><p id="icePlanSummary" class="ice-summary"></p><p id="iceRotation" class="ice-rotation"></p><p id="iceFocusHint" class="ice-rotation" hidden></p>
+<div id="iceExercises" class="ice-exercises"></div>
+<div class="ice-save"><label>Namn på ispasset<input id="iceTitle" maxlength="100"></label><button id="iceSave" type="button" class="nsk-action nsk-action--primary">Spara ispass</button></div>
+<p id="iceSaveStatus" class="archive-status" role="status" aria-live="polite"></p>
+</section>
+<section class="card ice-card" aria-labelledby="iceSavedTitle">
+<h2 id="iceSavedTitle">Mina ispass</h2><p class="archive-status">Passen sparas bara på den här enheten.</p><ul id="iceSaved"></ul>
+</section>
+</main>
 </div><section id="exercisePreviewModal" class="archive-preview" role="dialog" aria-modal="true" aria-labelledby="exercisePreviewTitle" hidden>
  <div class="archive-preview-head"><h2 id="exercisePreviewTitle"></h2><button type="button" id="exercisePreviewClose">✕ Stäng</button></div>
  <div class="archive-preview-body">
