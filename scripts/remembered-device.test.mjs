@@ -14,7 +14,7 @@ const sessionPath='/api/remember-session';
 function webRequest(action,token,cookie,origin=app){
  return new Request(app+sessionPath,{
   method:action?'POST':'GET',
-  headers:{Origin:origin,'Content-Type':'application/json','User-Agent':mobile,...(token?{Authorization:'Bearer '+token}:{}),...(cookie?{Cookie:cookie}:{})},
+  headers:{Origin:origin,'X-NSK-Device':'1','Content-Type':'application/json','User-Agent':mobile,...(token?{Authorization:'Bearer '+token}:{}),...(cookie?{Cookie:cookie}:{})},
   ...(action?{body:JSON.stringify(action)}:{})
  });
 }
@@ -39,6 +39,8 @@ test('trusted device cookie restores after the normal session expires; sensitive
  const f=await setup(t);
  assert.equal((await f.web(null)).status,200);
  assert.equal((await f.web({action:'restore'},null,null,'https://different.example')).status,403);
+ assert.equal((await onRequest({request:new Request(app+sessionPath,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),env:{}})).status,403);
+ assert.equal((await onRequest({request:new Request(app+sessionPath,{method:'OPTIONS'}),env:{}})).status,405);
  assert.equal((await f.web({action:'enroll'})).status,401);
  let res=await f.web({action:'enroll'},f.tokens.root);
  assert.equal(res.status,200);

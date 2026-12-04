@@ -13,7 +13,7 @@
   async function rememberRequest(action,sessionToken,extra={}){
     const response=await fetch(rememberedPath,{
       method:'POST',credentials:'same-origin',cache:'no-store',keepalive:action==='logout',
-      headers:{'Content-Type':'application/json',...(sessionToken?{Authorization:'Bearer '+sessionToken}:{})},
+      headers:{'Content-Type':'application/json','X-NSK-Device':'1',...(sessionToken?{Authorization:'Bearer '+sessionToken}:{})},
       body:JSON.stringify({action,...extra}),
       signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(6000):undefined
     });

@@ -5,7 +5,11 @@ export async function onRequest({request,env}){
  const host=env.NSK_REMEMBER_APP_ORIGIN||production;
  if(url.origin!==host)return new Response('Not found',{status:404});
  if(!['GET','POST'].includes(request.method))return new Response(null,{status:405});
- if(request.method==='POST'&&(request.headers.get('Origin')!==host||
+ const origin=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');
+ // Same-origin POSTs do not always include Origin. The custom header makes
+ // every write non-simple, and this endpoint never grants a CORS preflight.
+ if(request.method==='POST'&&((origin&&origin!==host&&origin!=='null')||
+    (site&&site!=='same-origin')||request.headers.get('X-NSK-Device')!=='1'||
     !/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||'')))
   return new Response(null,{status:403});
  const upstream=env.NSK_REMEMBER_AUTH_ORIGIN||'https://nsk-auth.peter-hasselberg.workers.dev';
