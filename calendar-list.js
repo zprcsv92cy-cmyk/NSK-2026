@@ -67,18 +67,49 @@
   if(time.textContent!==label)time.textContent=label;
   return label;
  }
+ function poolLocationParts(value,gatheringValue){
+  const text=String(value||'').trim(),gathering=String(gatheringValue||'').trim();
+  if(!gathering)return {hall:text,gathering:''};
+  const separator=' • '+gathering;
+  const hall=text===gathering?'':text.endsWith(separator)?text.slice(0,-separator.length).trim():text;
+  return {hall,gathering};
+ }
+ function renderPoolLocation(summary){
+  const hall=summary?.querySelector(':scope > .nsk-pool-hall');
+  if(!hall)return '';
+  const parts=poolLocationParts(hall.textContent,hall.dataset.gathering);
+  let gathering=summary.querySelector(':scope > .nsk-pool-gathering');
+  if(hall.textContent!==parts.hall)hall.textContent=parts.hall;
+  if(!parts.gathering){gathering?.remove();return '';}
+  if(!gathering){
+   gathering=document.createElement('span');gathering.className='nsk-pool-gathering';
+   hall.before(gathering);
+  }
+  if(gathering.textContent!==parts.gathering)gathering.textContent=parts.gathering;
+  return parts.gathering;
+ }
+ function renderNextDetails(lines){
+  const details=document.getElementById('calendarNextDetails');
+  const signature=JSON.stringify(lines);
+  if(details.dataset.lines===signature)return;
+  details.dataset.lines=signature;
+  details.replaceChildren(...lines.map(([kind,text])=>{
+   const line=document.createElement('span');
+   line.className='nsk-next-detail nsk-next-detail--'+kind;line.textContent=text;return line;
+  }));
+ }
  function renderNext(entries){
   const card=document.getElementById('calendarNextActivity');if(!card)return;
   const item=nextActivity(entries);
   card.hidden=!item;if(!item)return;
-  const {row,kind,date,time,poolStart}=item,training=kind==='training';
+  const {row,kind,date,time,poolStart,gathering}=item,training=kind==='training';
   const parts=calendarDateParts(date),dateText=parts.iso;
   renderDateTile(card,parts);
   const hall=(row.querySelector('.nsk-pool-hall')?.textContent||'').trim();
   const group=(row.querySelector('.calendar-kind')?.textContent||'').trim();
   const title=training?(group||'Träning'):'Poolspel';
   document.getElementById('calendarNextTitle').textContent=title;
-  document.getElementById('calendarNextDetails').textContent=[training?time:poolStart,hall].filter(Boolean).join(' · ');
+  renderNextDetails([['gathering',gathering],['time',training?time:poolStart],['hall',hall]].filter(([,text])=>text));
   const action=document.getElementById('calendarNextAction');
   action.href=training?'../traningsgrupper/?date='+encodeURIComponent(dateText):'#activityList';
   action.textContent=training?'Planera träningen':'Visa poolspelet';
@@ -122,7 +153,8 @@
     const finished=training?window.NSKTrainingCards.finished(raw,time,now):row.dataset.poolFinished==='true';
     if(training)row.dataset.trainingFinished=String(finished);
     const poolStart=training?'':renderPoolFirstStart(summary,row);
-    return {row,date,time,poolStart,finished,kind:training?'training':'pool'};
+    const gathering=training?'':renderPoolLocation(summary);
+    return {row,date,time,poolStart,gathering,finished,kind:training?'training':'pool'};
    });
    const ordered=sortEntries(entries),up=ordered.filter(item=>!item.finished),past=ordered.filter(item=>item.finished);
    renderNext(up);
@@ -137,7 +169,7 @@
    if(!correct){for(const item of up)root.insertBefore(item.row,actions);for(const item of past)root.append(item.row);}
   }finally{observer?.observe(root,{subtree:true,childList:true,characterData:true});}
  }
- window.NSKCalendarList={sortEntries,nextActivity,calendarDateParts,calendarActivityName,poolFirstStart,render};
+ window.NSKCalendarList={sortEntries,nextActivity,calendarDateParts,calendarActivityName,poolFirstStart,poolLocationParts,render};
  document.addEventListener('DOMContentLoaded',()=>{
   const root=document.getElementById('activityList');if(!root)return;
   document.getElementById('togglePastActivities')?.addEventListener('click',event=>{const button=event.currentTarget;button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));render();});

@@ -120,7 +120,7 @@
    // Keep the summary's match times available before the lazy card body opens.
    row.dataset.poolMatchStarts=matches.map(match=>match.startTime||'').join('|');
    const gathering=nskPoolGathering(matches.map(match=>match.startTime));
-   if(gathering)origin.textContent+=' • '+gathering;
+   if(gathering){origin.dataset.gathering=gathering;origin.textContent+=' • '+gathering;}
    appendLazyCalendarCard(row,summary,()=>{
     const content=document.createElement('div');
     content.className='nsk-pool-content';
