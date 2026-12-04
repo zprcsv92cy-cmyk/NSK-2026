@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 const plannerCode=fs.readFileSync(new URL('../rink-route-planner.js',import.meta.url),'utf8');
+const shapeCode=fs.readFileSync(new URL('../rink-route-shaping.js',import.meta.url),'utf8');
 const code=fs.readFileSync(new URL('../rink-drawer.js',import.meta.url),'utf8');
 const DRAFT='nsk_rink_draft_v2',SAVED='nsk_rink_drawing_v1';
 function editor(stored={},movableGoals=false){
@@ -27,7 +28,7 @@ function editor(stored={},movableGoals=false){
  const bodyClasses=new Set(),rootStyles=new Map();
  const document={documentElement:{style:{setProperty:(k,v)=>rootStyles.set(k,v),getPropertyValue:k=>rootStyles.get(k)||''}},activeElement:null,hidden:false,getElementById:node,createElementNS:(_ns,tag)=>new Node(tag),querySelectorAll:selector=>selector==='[data-tool]'?tools:[],addEventListener:(type,fn)=>{documentEvents[type]=fn;},body:{classList:{toggle:(name,on)=>{const enabled=on===undefined?!bodyClasses.has(name):on;if(enabled)bodyClasses.add(name);else bodyClasses.delete(name);return enabled;},contains:name=>bodyClasses.has(name)}}};
  const context={URLSearchParams,location:{search:''},confirm:()=>true,document,window:{innerWidth:1200,innerHeight:700,requestAnimationFrame:fn=>fn(),addEventListener:(type,fn)=>windowEvents[type]=fn},crypto:{randomUUID:()=>String(++nextId)},localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>{if(quota)throw Error('Quota exceeded');storage.set(key,value);}},setTimeout:fn=>{const id=++nextId;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id),Blob};
- vm.runInNewContext(plannerCode,context);vm.runInNewContext(code,context);documentEvents.DOMContentLoaded();
+ vm.runInNewContext(plannerCode,context);vm.runInNewContext(shapeCode,context);vm.runInNewContext(code,context);documentEvents.DOMContentLoaded();
  const flush=()=>{for(const [id,fn] of [...timers]){timers.delete(id);fn();}};
  const pointer=(type,x,y,extra={})=>node('rinkSvg').emit(type,{clientX:x,clientY:y,pointerId:1,isPrimary:true,pointerType:'touch',button:0,...extra});
  const choose=tool=>tools.find(t=>t.dataset.tool===tool).onclick();
@@ -515,4 +516,23 @@ test('restoring point symbols removes stray line endpoints from earlier saves',(
  assert.equal(f.draft().marks[0].x2,undefined);
  assert.equal(f.draft().marks[0].y2,undefined);
  assert.equal(f.draft().marks[0].x,200);
+});
+
+test('reshaping a selected route is one undoable edit and cancelling a second drag changes nothing',()=>{
+ const curve={id:'path',type:'curve',x:100,y:120,color:'#111827',points:[{x:100,y:120},{x:130,y:190},{x:170,y:240},{x:210,y:280},{x:225,y:330}],shotEnd:{x:230,y:400,goalId:'net'}};
+ const net={id:'net',type:'goal',x:230,y:400,color:'#b11226',angle:0};
+ const e=editor({[DRAFT]:JSON.stringify({title:'Prov',goalsVersion:1,category:'Passningar',marks:[curve,net]})});
+ e.pointer('pointerdown',170,240);e.pointer('pointerup',170,240);
+ assert.equal(e.node('rinkShapeRoute').hidden,false);
+ e.node('rinkShapeRoute').onclick();
+ assert.equal(e.node('rinkShapeRoute').getAttribute('aria-pressed'),'true');
+ e.pointer('pointerdown',170,240);e.pointer('pointermove',198,228);e.pointer('pointerup',198,228);e.flush();
+ const edited=e.draft().marks;
+ assert.deepEqual(edited[0].points[2],{x:198,y:228});
+ assert.deepEqual(edited[0].points[0],curve.points[0]);assert.deepEqual(edited[0].points.at(-1),curve.points.at(-1));
+ assert.deepEqual(edited[0].shotEnd,curve.shotEnd);assert.deepEqual(edited[1],net);
+ e.pointer('pointerdown',225,330);e.pointer('pointermove',245,349);e.pointer('pointercancel',245,349);e.flush();
+ assert.deepEqual(e.draft().marks,edited);
+ e.node('rinkUndo').onclick();e.flush();
+ assert.deepEqual(e.draft().marks[0].points,curve.points);assert.deepEqual(e.draft().marks[0].shotEnd,curve.shotEnd);
 });

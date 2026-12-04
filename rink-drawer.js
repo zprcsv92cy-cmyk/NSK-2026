@@ -6,7 +6,7 @@
  const types=['goal','player','goalie','puck','cone','tire','divider','divider-yellow','divider-blue','skate','pass','shot','curve'];
  const names={goal:'Mål',player:'Spelare',goalie:'Målvakt',puck:'Puck',cone:'Kon',tire:'Däck',divider:'Avdelare','divider-yellow':'Gul rinkavdelare','divider-blue':'Blå rinkavdelare',skate:'Åkväg',pass:'Passning',shot:'Skott',curve:'Böjd åkväg'};
  const DRAFT='nsk_rink_draft_v2',SAVED='nsk_rink_drawing_v1';
- let archiveId=null,archiveOriginal=null,drillTemplate=null;
+ let archiveId=null,archiveOriginal=null,drillTemplate=null,routeShapeId=null;
  const draftKey=()=>drillTemplate?DRAFT+':mall:'+drillTemplate.id:archiveId?DRAFT+':'+archiveId:DRAFT;
  let marks=[],history=[],future=[],tool='move',drag=null,selectedId=null,draftTimer=0,draftDirty=false,numberEditId=null;
  let tidyPreview=null;
@@ -421,7 +421,15 @@
  function saveDraft(){draftDirty=true;$('rinkDraftStatus').textContent='Sparar utkast…';clearTimeout(draftTimer);draftTimer=setTimeout(flushDraft,250);$('rinkSettingsSummary').textContent=$('rinkTitle').value.trim()||'Övningens uppgifter';}
  function updateControls(){
   $('rinkUndo').disabled=!history.length;$('rinkRedo').disabled=!future.length;
-  const m=selected();$('rinkSelectionPanel').hidden=!m||Boolean(drag?.changed);if(!m){selectionPanelId=null;return;}
+  const m=selected(),panel=$('rinkSelectionPanel');panel.hidden=!m||Boolean(drag?.changed&&!drag.route);
+  const canShape=Boolean(m&&window.NskRinkRouteShaping&&['curve','skate'].includes(m.type));
+  if(!canShape||routeShapeId!==m.id)routeShapeId=null;
+  const shape=$('rinkShapeRoute');
+  shape.hidden=!canShape;shape.setAttribute('aria-pressed',String(Boolean(routeShapeId)));
+  shape.textContent=routeShapeId?'Klar med formen':'Forma åkvägen';
+  panel.setAttribute('data-shaping',String(Boolean(routeShapeId)));
+  $('rinkShapeHelp').hidden=!routeShapeId;
+  if(!m){selectionPanelId=null;return;}
   if(selectionPanelId!==m.id){selectionPanelId=m.id;$('rinkSelectionPanel').setAttribute('data-expanded','false');$('rinkSelectionMore').setAttribute('aria-expanded','false');$('rinkSelectionMore').textContent='Fler val';}
   const pattern=m.patternId&&patternTypes[m.patternType];$('rinkPatternSettings').hidden=!pattern;$('rinkUngroup').hidden=!pattern;
   $('rinkDuplicate').textContent=pattern?'Kopiera grupp':'Kopiera';$('rinkDelete').textContent=pattern?'Ta bort grupp':'Ta bort';
@@ -441,7 +449,7 @@
  }
  function closeMenus(){document.querySelectorAll('[data-tool-menu]').forEach(d=>{d.open=false;});}
  function setTool(next){
-  tool=next;closeMenus();$('rinkSelectionPanel').setAttribute('data-expanded','false');$('rinkSelectionMore').setAttribute('aria-expanded','false');$('rinkSelectionMore').textContent='Fler val';if(next!=='move'){selectedId=null;selectionPanelId=null;render();}
+  tool=next;if(next!=='move')routeShapeId=null;closeMenus();$('rinkSelectionPanel').setAttribute('data-expanded','false');$('rinkSelectionMore').setAttribute('aria-expanded','false');$('rinkSelectionMore').textContent='Fler val';if(next!=='move'){selectedId=null;selectionPanelId=null;render();}
   document.querySelectorAll('[data-tool]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tool===tool)));
   const symbolIcon=$('rinkSymbolSummary').querySelector?.('.rink-icon'),chosenIcon=[...document.querySelectorAll('[data-tool]')].find(b=>b.dataset.tool===next)?.querySelector?.('.rink-icon');if(symbolIcon&&chosenIcon&&['player','goal','goalie','puck','cone','tire'].includes(next))symbolIcon.replaceWith(chosenIcon.cloneNode(true));
   ($('rinkSymbolSummary').querySelector?.('span')||$('rinkSymbolSummary')).textContent=['player','goal','goalie','puck','cone','tire'].includes(next)?names[next]:'Symboler';
@@ -528,6 +536,14 @@
   if(m.movementLabel){const p=labelPoint(m);const label=el('text',{x:p.x,y:p.y,fill:m.color,stroke:m.color==='#ffffff'?'#111827':'white','stroke-width':3,'paint-order':'stroke','font-size':13,'font-weight':700,'text-anchor':'middle','pointer-events':'none'},group);label.textContent=(m.movementLabel||'');}
  }
  function slalomHandles(m){const group=patternMembers(m),center={x:group.reduce((n,p)=>n+p.x,0)/group.length,y:group.reduce((n,p)=>n+p.y,0)/group.length},angle=(m.patternAngle||0)*Math.PI/180;return [-1,1].map(side=>({x:center.x+side*m.patternWidth/2*Math.cos(angle)*rinkScale.x,y:center.y+side*m.patternWidth/2*Math.sin(angle)*rinkScale.y}));}
+ function routeHandles(m){
+  if(routeShapeId!==m.id||!window.NskRinkRouteShaping)return [];
+  if(drag?.route?.original.id===m.id){
+   const ps=m.type==='curve'?m.points:geometry(m);
+   return drag.route.handles.map(h=>({...ps[h.index],index:h.index}));
+  }
+  return window.NskRinkRouteShaping.handles(m);
+ }
  function selectionOutline(){
   const m=selected();if(!m)return;
   const group=el('g',{'data-editor-ui':'selection','pointer-events':'none'},$('rinkSvg'));
@@ -535,6 +551,13 @@
   const pts=patternMembers(m).flatMap(geometry),xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
   if(pts.length>1)el('rect',{...props,x:Math.min(...xs)-12,y:Math.min(...ys)-12,width:(Math.max(...xs)-Math.min(...xs))+24,height:(Math.max(...ys)-Math.min(...ys))+24,rx:8},group);
   else el('circle',{...props,cx:m.x,cy:m.y,r:23},group);
+  const handles=routeHandles(m);
+  if(handles.length){
+   const matrix=$('rinkSvg').getScreenCTM(),scale=(matrix?Math.hypot(matrix.a,matrix.b):1)||1;
+   for(const [i,p] of handles.entries())el('circle',{cx:p.x,cy:p.y,r:Math.min(24,9/scale),
+    fill:drag?.route?.index===p.index?'#0071dc':i===0||i===handles.length-1?'#e1f3ff':'white',
+    stroke:'#0071dc','stroke-width':Math.min(6,2.4/scale),'data-route-shape-handle':p.index},group);
+  }
   if(m.patternType==='slalom')for(const p of slalomHandles(m))el('circle',{cx:p.x,cy:p.y,r:10,fill:'white',stroke:'#0085ff','stroke-width':3,'data-slalom-width-handle':'true'},group);
   if(isDivider(m))for(const [i,p] of pts.entries())el('circle',{cx:p.x,cy:p.y,r:9,fill:'white',stroke:'#0085ff','stroke-width':3,'data-divider-handle':i},group);
  }
@@ -653,6 +676,18 @@
    if(tool==='erase'){const m=hit(p);if(m){remember();const ids=new Set(patternMembers(m).map(p=>p.id));marks=marks.filter(a=>!ids.has(a.id));selectedId=null;render();saveDraft();}return;}
    if(tool==='move'){
     const current=selected();
+    if(current&&routeShapeId===current.id){
+     const matrix=s.getScreenCTM(),scale=(matrix?Math.hypot(matrix.a,matrix.b):1)||1;
+     const handles=routeHandles(current);
+     const best=handles.map(h=>({...h,d:Math.hypot(h.x-p.x,h.y-p.y)*scale})).sort((a,b)=>a.d-b.d)[0];
+     if(best&&best.d<=(e.pointerType==='touch'?24:16)){
+      const pointer=pos(e,false);
+      drag={id:e.pointerId,m:current,startX:e.clientX,startY:e.clientY,changed:false,before:snapshot(),
+       threshold:e.pointerType==='touch'?6:3,history:history.slice(),future:future.slice(),
+       route:{handles,index:best.index,anchor:pointer,original:JSON.parse(JSON.stringify(current))}};
+      s.setPointerCapture(e.pointerId);return;
+     }
+    }
     if(current?.patternType==='slalom'&&slalomHandles(current).some(q=>Math.hypot(q.x-p.x,q.y-p.y)<=18)){const items=patternMembers(current),matrix=s.getScreenCTM(),angle=(current.patternAngle||0)*Math.PI/180,widthAxis={x:matrix.a*rinkScale.x*Math.cos(angle)+(matrix.c||0)*rinkScale.y*Math.sin(angle),y:matrix.b*rinkScale.x*Math.cos(angle)+(matrix.d??1)*rinkScale.y*Math.sin(angle)};drag={widthAxis,id:e.pointerId,m:current,p,startX:e.clientX,startY:e.clientY,threshold:e.pointerType==='touch'?10:4,changed:false,before:snapshot(),history:history.slice(),future:future.slice(),slalomWidth:true,startWidth:current.patternWidth,widthSide:slalomHandles(current).map((q,i)=>({i,d:Math.hypot(q.x-p.x,q.y-p.y)})).sort((a,b)=>a.d-b.d)[0].i===0?-1:1,center:{x:items.reduce((n,m)=>n+m.x,0)/items.length,y:items.reduce((n,m)=>n+m.y,0)/items.length}};s.setPointerCapture(e.pointerId);return;}
     if(current&&isDivider(current)){
      const ends=geometry(current),tolerance=Math.min(18,Math.hypot(current.x2-current.x,current.y2-current.y)*.35),index=ends.map((q,i)=>({i,d:Math.hypot(q.x-p.x,q.y-p.y)})).sort((a,b)=>a.d-b.d)[0];
@@ -674,7 +709,9 @@
   s.addEventListener('pointermove',e=>{
    if(touches.has(e.pointerId)){touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinch&&touches.size>=2){movePinch();return;}if(touchBlocked)return;}
    if(!drag||e.pointerId!==drag.id)return;if(drag.pan){viewX=clamp(drag.x-(e.clientX-drag.startX)/drag.scale,0,W-W/zoom);viewY=clamp(drag.y-(e.clientY-drag.startY)/drag.scale,0,H-H/zoom);viewport();return;}const p=pos(e);if(!p)return;
-   if(drag.slalomWidth){
+   if(drag.route){
+    if(!shapeDraggedRoute(e))return;
+   }else if(drag.slalomWidth){
     if(!drag.changed&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<drag.threshold)return;
     const m=drag.m,a=(m.patternAngle||0)*Math.PI/180,width=Math.round(clamp(drag.startWidth+2*drag.widthSide*((e.clientX-drag.startX)*drag.widthAxis.x+(e.clientY-drag.startY)*drag.widthAxis.y)/(drag.widthAxis.x**2+drag.widthAxis.y**2),1,15)*10)/10,next=patternMarks('slalom',m.patternCount,m.patternSpacing,width,drag.center,m.patternId,m.color,m.patternAngle||0);if(!next)return;if(!drag.changed){remember();drag.changed=true;}for(const member of patternMembers(m)){const updated=next[member.patternIndex];member.x=updated.x;member.y=updated.y;member.patternWidth=width;}routePoint=null;
    }else if(drag.resize!==undefined){
@@ -689,10 +726,27 @@
     window.requestAnimationFrame(()=>{dragFramePending=false;if(drag)render();});
    }
   });
+  function shapeDraggedRoute(e){
+   const {route}=drag,at=pos(e,false);
+   if(!at||(!drag.changed&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<drag.threshold))return false;
+   const delta={x:at.x-route.anchor.x,y:at.y-route.anchor.y};
+   const next=window.NskRinkRouteShaping?.to(route.original,route.handles,route.index,delta);
+   if(!next)return false;
+   if(!drag.changed){remember();drag.changed=true;}
+   Object.assign(drag.m,next);routePoint=null;return true;
+  }
   function resizeDivider(d,p){const m=d.m;m.x=d.anchor.x;m.y=d.anchor.y;m.x2=p.x;m.y2=p.y;m.lengthMetres=clamp(dividerLength(m),.25,60);fitDivider(m);if(d.resize===0){[m.x,m.x2]=[m.x2,m.x];[m.y,m.y2]=[m.y2,m.y];}}
   const end=(e,cancelled=false)=>{
    if(!drag||e.pointerId!==drag.id)return;
    if(drag.pan){drag=null;return;}
+   if(drag.route){
+    if(!cancelled)shapeDraggedRoute(e);
+    const changed=drag.changed;
+    if(cancelled){marks=JSON.parse(drag.before);history=drag.history;future=drag.future;}
+    drag=null;render();
+    if(!cancelled&&changed){saveDraft();announce('Åkvägen ändrad. Du kan ångra.');}
+    return;
+   }
    const release=cancelled?null:pos(e);
    if(release){
     if(drag.moving)moveDraggedMarks(e,release);
@@ -735,7 +789,7 @@
  function readStored(key){try{const value=JSON.parse(localStorage.getItem(key)||'null');return value&&Array.isArray(value.marks)?value:null;}catch{return null;}}
  function defaultGoals(){return $('rinkSvg').dataset.goalTemplate==='movable'?[{id:uuid(),type:'goal',x:240,y:78,color:'#b11226',angle:0},{id:uuid(),type:'goal',x:240,y:786,color:'#b11226',angle:180}]:[];}
  function applyRecord(value){
-  stopDictation();
+  stopDictation();routeShapeId=null;
   marks=safeMarks(value.marks);if(!value.goalsVersion&&!marks.some(m=>m.type==='goal'))marks.push(...defaultGoals());history=[];future=[];selectedId=null;
   $('rinkTitle').value=String(value.title||'').slice(0,100);$('rinkDescription').value=String(value.description||'').slice(0,2000);
   const aliases={'Skridskoteknik':'Skridskoåkning','Passningar':'Passningar och mottagningar','Skott':'Skott och avslut','Målvakter':'Målvaktsträning','Spelsituationer':'Spelförståelse'},categories=(value.categories||[value.category]).map(c=>aliases[c]||c);
@@ -1016,6 +1070,12 @@
   $('rinkAddPass').onclick=()=>addRouteArrow('pass');$('rinkAddShot').onclick=()=>addRouteArrow('shot');
   $('rinkChooseTarget').onclick=()=>{targetEdit=selectedId;announce('Peka på målpunkten på rinken.');};
   $('rinkSelectedMove').onclick=()=>setTool('move');
+  $('rinkShapeRoute').onclick=()=>{
+   const m=selected();if(!m||!['curve','skate'].includes(m.type)||tidyPreview||textPreview)return;
+   routeShapeId=routeShapeId===m.id?null:m.id;targetEdit=null;routePoint=null;
+   render();
+   announce(routeShapeId?'Dra en blå punkt för att forma åkvägen.':'Formläget är stängt.');
+  };
   $('rinkSelectionMore').onclick=()=>{const expanded=$('rinkSelectionPanel').getAttribute('data-expanded')!=='true';$('rinkSelectionPanel').setAttribute('data-expanded',String(expanded));$('rinkSelectionMore').setAttribute('aria-expanded',String(expanded));$('rinkSelectionMore').textContent=expanded?'Färre val':'Fler val';};
   $('rinkDuplicate').onclick=()=>{const m=selected();if(!m)return;const group=patternMembers(m);if(marks.length+group.length>250){announce('Högst 250 objekt per övning.');return;}remember();const patternId=m.patternId?uuid():null,copies=group.map(p=>({...JSON.parse(JSON.stringify(p)),id:uuid(),...(patternId?{patternId}:{})}));moveMarks(copies,25,25);marks.push(...copies);selectedId=copies[0].id;render();saveDraft();};
   $('rinkDelete').onclick=()=>{const m=selected();if(!m)return;remember();const ids=new Set(patternMembers(m).map(p=>p.id));marks=marks.filter(m=>!ids.has(m.id));selectedId=null;render();saveDraft();};

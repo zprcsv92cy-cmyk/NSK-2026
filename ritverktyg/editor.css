@@ -26,7 +26,7 @@ body.rink-gesturing .draw-selection,body.rink-gesturing .draw-status{visibility:
 .draw-selection{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:min(300px,45dvh);overflow:auto;padding:6px;border:1px solid #516171;border-radius:12px;background:#172330;box-shadow:0 -6px 20px #0006;z-index:6}
 .draw-selection p{display:none;margin:3px 4px 8px;font-size:.85rem;font-weight:600}
 .draw-selection-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-items:center}
-.draw-selection:not([data-expanded=true]) .draw-selection-actions>:not(#rinkSelectedMove):not(#rinkSelectionMore):not(#rinkDeselect){display:none}
+.draw-selection:not([data-expanded=true]) .draw-selection-actions>:not(#rinkSelectedMove):not(#rinkSelectionMore):not(#rinkDeselect):not(#rinkShapeRoute){display:none}
 .draw-selection[data-expanded=true]{position:relative;bottom:auto;max-height:min(260px,38dvh);margin:0 auto 6px;max-width:760px;box-shadow:none}
 .draw-selection[data-expanded=true] p{display:block}
 .draw-selection[data-expanded=true] .draw-selection-actions{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -148,3 +148,9 @@ body.rink-fullscreen.rink-tidy-previewing .rink-container{bottom:var(--rink-prev
 .rink-entry-actions button{margin:0}
 
 .rink-entry-actions[hidden]{display:none!important}
+
+/* Expose direct route reshaping in the first row, not inside Fler val. */
+.draw-selection:not([data-expanded=true]) .draw-selection-actions>#rinkShapeRoute:not([hidden]){display:block;order:0}
+.draw-selection:not([data-expanded=true]):has(#rinkShapeRoute:not([hidden])) #rinkSelectedMove{display:none}
+.draw-selection[data-shaping=true] #rinkShapeHelp:not([hidden]){display:block;font-weight:400}
+body:not(.rink-fullscreen) .draw-selection[data-shaping=true]{position:relative;bottom:auto;margin:0 auto 6px;max-width:760px;box-shadow:none}
