@@ -515,3 +515,18 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
   font-variant-numeric:tabular-nums;color:#e4edf9;font-size:.88rem
  }
 }
+
+/* Pool metadata is chronological, with the venue kept on its own line. */
+@media screen{
+ html[data-nsk-theme="arena"] body.home-page #activityList .has-calendar-date-tile>.nsk-pool-gathering{
+  grid-column:2;grid-row:2;font-weight:750;color:#c5def8;
+  font-variant-numeric:tabular-nums;font-size:.88rem;line-height:1.28;overflow-wrap:anywhere
+ }
+ html[data-nsk-theme="arena"] body.home-page #activityList [data-pool-date] .has-calendar-date-tile>.nsk-pool-first-start{grid-row:3}
+ html[data-nsk-theme="arena"] body.home-page #activityList [data-pool-date] .has-calendar-date-tile>.nsk-pool-hall{grid-row:4}
+ html[data-nsk-theme="arena"] body.home-page #activityList [data-pool-date] .has-calendar-date-tile>:is(.nsk-calendar-date-tile,.nsk-pool-chevron){grid-row:1/5}
+ html[data-nsk-theme="arena"] body.home-page #activityList [data-pool-date] .nsk-pool-hall:empty{display:none}
+ .nsk-calendar-next .nsk-next-detail{display:block;overflow-wrap:anywhere;line-height:1.35}
+ .nsk-calendar-next .nsk-next-detail--gathering{color:#c5def8;font-weight:750;font-variant-numeric:tabular-nums}
+ .nsk-calendar-next .nsk-next-detail--time{font-variant-numeric:tabular-nums}
+}

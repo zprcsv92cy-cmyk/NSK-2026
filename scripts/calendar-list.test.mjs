@@ -52,3 +52,14 @@ test('the lazy SvenskaLag pool summary supplies match starts before opening',()=
  const start=src.indexOf('row.dataset.poolMatchStarts=matches.map');
  assert.ok(start>=0&&start<src.indexOf('appendLazyCalendarCard(row,summary,()=>{',start));
 });
+
+test('pool gathering is presented separately without recalculating it or dropping the venue',()=>{
+ const split=context.window.NSKCalendarList.poolLocationParts;
+ const known=split('Stora hallen • Samling kl 08:30','Samling kl 08:30');
+ assert.equal(known.hall,'Stora hallen');
+ assert.equal(known.gathering,'Samling kl 08:30');
+ assert.equal(split(known.hall,known.gathering).hall,known.hall);
+ assert.equal(split('Hallen • Plan 2','').hall,'Hallen • Plan 2');
+ assert.equal(split('Samling kl 23:30','Samling kl 23:30').hall,'');
+ assert.equal(split('Stora hallen','').gathering,'');
+});
