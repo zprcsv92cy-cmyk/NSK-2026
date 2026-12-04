@@ -369,19 +369,34 @@
   }
   function analyzeAttendanceInputs(pasted,detected){
     const passes=String(detected||'').split(/\n__OCR_PASS__\n/);
-    const matches=new Map(),ambiguous=new Set(),unmatched=new Set();
+    const matches=new Map(),ambiguous=new Set(),unmatched=new Set(),nonAttending=new Set();
     for(const [text,manual] of [[pasted,true],...passes.map(pass=>[pass,false])]){
       for(const person of importCandidates(text,undefined,{manual,
-        onAmbiguous:name=>ambiguous.add(name),onUnmatched:name=>unmatched.add(name)})){
+        onAmbiguous:name=>ambiguous.add(name),onUnmatched:name=>unmatched.add(name),
+        onNonAttending:name=>nonAttending.add(name)})){
         const key=person.kind+':'+person.id;
         if(!matches.has(key)||person.exact)matches.set(key,person);
       }
     }
     return {matches:[...matches.values()],ambiguous:[...ambiguous],unmatched:[...unmatched],
-      ...attendanceSourceCount([pasted,...passes])};
+      nonAttending:[...nonAttending],...attendanceSourceCount([pasted,...passes])};
   }
   const nonAttendingHeading=/^(?:kommer inte|kommer ej|kan ej|kallade?|ej svarat)(?: |$)/;
-  function importCandidates(text, importRoster, {manual=false,onAmbiguous,onUnmatched}={}){
+  function inlineNonAttendingName(line){
+    // Read explicit status before normalizeImportLine strips role/comment columns.
+    // Do not infer a status from a longer comment such as "kan ej köra till träningen".
+    const status=/^(?:kan ej|kan inte|kommer inte|kommer ej|nej|avbojt|ej svarat|kallade?)$/;
+    const columns=String(line||'').replace(/^\s*\|\s*/, '').split(/\s*(?:[|;\t]|\s[-–—]\s)\s*/);
+    const name=normalizeImportLine(columns[0]);
+    if(normalized(name).split(' ').length>=2&&columns.slice(1).some(value=>{
+      const label=value.trim().replace(/^\((.*)\)$/,'$1').split(/\s*(?:[:(]|[-–—]\s+)\s*/,1)[0];
+      return status.test(normalized(label));
+    }))return name;
+    // OCR and plain pasting may omit the column separator.
+    const trailing=normalized(name).match(/^(.+\S) (?:kan ej|kan inte|kommer inte|kommer ej|ej svarat|kallade?|avbojt)$/);
+    return trailing&&trailing[1].split(' ').length>=2?trailing[1]:'';
+  }
+  function importCandidates(text, importRoster, {manual=false,onAmbiguous,onUnmatched,onNonAttending}={}){
     const leaderRoster=typeof leaders==='undefined'?[]:leaders;
     const coachNames=new Set([...coaches,...equipment].map(p=>exactImportName(p.full_name)));
     const roster=importRoster||[
@@ -422,6 +437,8 @@
       if(!cleaned||cleaned.length<3){if(plainNames&&name)onUnmatched?.(name);continue;}
       if(nonAttendingHeading.test(cleaned))break;
       if(skip.test(cleaned))continue;
+      const declined=inlineNonAttendingName(line);
+      if(declined){onNonAttending?.(declined);continue;}
       let matches=roster.map(person=>{
         const full=normalized(person.full_name);
         const parts=full.split(' ');
@@ -678,6 +695,12 @@
         return;
       }
       const result=analyzeAttendanceInputs(pasted,detected);
+      if(result.nonAttending.length){
+        // A contradictory response is never overridden by another OCR pass or
+        // a duplicate positive row. Keep the saved training unchanged.
+        $('trainingImportStatus').textContent='Importen stoppades. De här raderna visar nej, ej svarat eller kallad: '+result.nonAttending.join(', ')+'. Ta bort dem ur Kommer-listan och försök igen.';
+        return;
+      }
       if(result.ambiguous.length){
         $('trainingImportStatus').textContent='Importen stoppades. De här namnen passar flera i truppen: '+result.ambiguous.join(', ')+'. Skriv fullständiga namn eller markera närvaron manuellt.';
         return;
