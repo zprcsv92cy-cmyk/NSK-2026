@@ -1,0 +1,35 @@
+<!doctype html>
+<html data-nsk-theme="arena" lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mer – NSK</title>
+<meta name="theme-color" content="#b11226">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../home-icon-black.png">
+<script src="../shell-entry.js"></script>
+<script>document.documentElement.style.visibility='hidden';</script>
+<script src="../config.js?v=873"></script>
+<script src="../login-gate.js"></script>
+<script src="../version.js?v=873"></script>
+<script>
+document.write('<link rel="stylesheet" href="../app.css?v='+window.NSK_VERSION+'">');
+document.write('<link rel="stylesheet" href="../arena-theme.css?v='+window.NSK_VERSION+'">');
+document.write('<script src="../auth.js?v='+window.NSK_VERSION+'"><\/script>');
+document.write('<script src="../navigation.js?v='+window.NSK_VERSION+'" defer><\/script>');
+</script>
+</head>
+<body>
+<div class="wrap">
+<nav class="mainmenu" aria-label="Huvudnavigation"><a href="../startsida/">Kalender</a><a href="../truppen/">Truppen</a><a href="../mer/" aria-current="page">Mer</a></nav>
+<main class="nsk-menu-directory">
+  <header class="nsk-menu-heading">
+    <h1>Mer</h1>
+    <p>Hitta rätt bland appens funktioner.</p>
+  </header>
+  <div id="menuDirectory" class="nsk-menu-grid"></div>
+  <a class="nsk-menu-edit-link" href="../mittkonto/#menuPreferences">Anpassa dina snabbknappar <span aria-hidden="true">›</span></a>
+</main>
+</div>
+</body>
+</html>

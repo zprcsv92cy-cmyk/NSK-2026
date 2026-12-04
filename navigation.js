@@ -7,6 +7,36 @@
     ['materialforvaltare','Materialförvaltare'],['mittkonto','Mitt konto']
   ];
 
+  const menuSections=[
+    ['Match och poolspel',[['cupplanerare','Cupplanerare','Hitta och planera cuper'],['skapapoolspel','Skapa poolspel','Lägg till ett nytt poolspel','pool:create'],['malvaktsstatistik','Statistik','Se matcher och målvaktsstatistik']]],
+    ['Träning och övningar',[['traningsgrupper','Träningsplanering','Närvaro, grupper och tröjfärger'],['ovningsarkiv','Övningsarkiv','Hitta sparade övningar'],['ritverktyg','Ritverktyg','Rita övningar på rinken']]],
+    ['Lag och material',[['startsida','Kalender','Se lagets aktiviteter'],['truppen','Truppen','Spelare, tränare och övriga'],['materialforvaltare','Materialförvaltare','Slipning och material']]],
+    ['Konto och administration',[['mittkonto','Mitt konto','Byt lag och anpassa snabbknappar'],['anvandare','Användare','Hantera konton och behörigheter','users:manage']]]
+  ];
+  function menuHref(slug){return '../'+slug+'/'+(slug==='skapapoolspel'?'?new=1':'');}
+  function mountMenuDirectory(){
+   const grid=document.getElementById('menuDirectory');
+   const session=window.Auth?.getSession?.();
+   if(!grid||!session?.user)return;
+   const permissions=session.permissions||[];
+   const signature=JSON.stringify(permissions);
+   if(grid.dataset.permissionSignature===signature)return;
+   grid.dataset.permissionSignature=signature;
+   grid.replaceChildren(...menuSections.map(([title,items],i)=>{
+    const section=document.createElement('section');section.className='nsk-menu-group card';
+    const heading=document.createElement('h2');heading.id='menuGroup'+i;heading.textContent=title;
+    section.setAttribute('aria-labelledby',heading.id);
+    const list=document.createElement('ul');
+    for(const [slug,label,detail,permission] of items){
+     if(permission&&!permissions.includes(permission))continue;
+     const item=document.createElement('li'),link=document.createElement('a'),caption=document.createElement('span'),strong=document.createElement('strong'),sub=document.createElement('small'),chevron=document.createElement('span');
+     link.href=menuHref(slug);strong.textContent=label;sub.textContent=detail;caption.append(strong,sub);chevron.textContent='›';chevron.setAttribute('aria-hidden','true');
+     link.append(caption,chevron);item.append(link);list.append(item);
+    }
+    section.append(heading,list);return section;
+   }));
+  }
+
   // Account-scoped cache holds only presentation settings, never credentials.
   const menuDefaults=['startsida','truppen','traningsgrupper'];
   const menuLabels={startsida:'Kalender',truppen:'Truppen',traningsgrupper:'Planering',ovningsarkiv:'Övningsarkiv',ritverktyg:'Ritverktyg',malvaktsstatistik:'Statistik',materialforvaltare:'Material',mittkonto:'Mitt konto',anvandare:'Användare'};
@@ -20,6 +50,12 @@
   const menuCopy=()=>({shortcuts:[...menuState.shortcuts],revision:menuState.revision});
   function cacheMenu(value){menuState={shortcuts:normalizeMenu(value.shortcuts),revision:value.revision};try{localStorage.setItem(menuScope(),JSON.stringify(menuState));}catch{}}
   async function menuRequest(method,payload){
+   if(window.APP_CONFIG?.TEST_LOCAL_MENU_PREFERENCES===true&&menuBase()==='https://nsk-app-isolated-preview.peter-hasselberg.workers.dev'){
+    const saved=cachedMenu();
+    if(method==='GET')return saved;
+    if(saved.revision!==payload.revision){const error=Error('Menyn ändrades i en annan flik.');error.status=409;throw error;}
+    return {shortcuts:normalizeMenu(payload.shortcuts),revision:saved.revision+1};
+   }
    const response=await fetch(menuBase()+'/api/auth/navigation',{method,headers:{Authorization:'Bearer '+window.Auth.getToken(),...(payload?{'Content-Type':'application/json'}:{})},credentials:'omit',cache:'no-store',...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout?{signal:AbortSignal.timeout(12000)}:{}),...(payload?{body:JSON.stringify(payload)}:{})});
    const value=await response.json().catch(()=>({}));
    if(!response.ok){const error=Error(value.error||'Menyinställningarna kunde inte hämtas. Försök igen.');error.status=response.status;throw error;}
@@ -77,10 +113,9 @@
    const bottom=document.createElement('nav');bottom.className='arena-bottom';bottom.dataset.menuSignature=signature;bottom.setAttribute('aria-label','Huvudnavigation');
    const shortcuts=normalizeMenu(menuState.shortcuts);
    for(const slug of shortcuts){const link=document.createElement('a');link.href='../'+slug+'/';link.innerHTML='<span aria-hidden="true">'+svgIcon(menuIcons[slug])+'</span>';link.append(document.createTextNode(menuLabels[slug]));if(slug===currentPage){link.className='active';link.setAttribute('aria-current','page');}bottom.append(link);}
-   const more=document.createElement('details');more.className='arena-more';const summary=document.createElement('summary');summary.innerHTML='<span aria-hidden="true">•••</span>Mer';more.append(summary);
-   const list=document.createElement('div');list.className='arena-more-menu';
-   for(const [slug,label] of entries.concat(menuChoices().includes('anvandare')?[['anvandare','Användare']]:[])){if(shortcuts.includes(slug)||slug==='skapapoolspel')continue;const link=document.createElement('a');link.href='../'+slug+'/';link.textContent=label;if(slug===currentPage){link.className='active';link.setAttribute('aria-current','page');summary.classList.add('active');}list.append(link);}
-   more.append(list);bottom.append(more);old.replaceWith(bottom);paintChatUnread();
+   const more=document.createElement('a');more.href=menuHref('mer');more.innerHTML='<span aria-hidden="true">•••</span>Mer';
+   if(currentPage==='mer'){more.classList.add('active');more.setAttribute('aria-current','page');}
+   bottom.append(more);old.replaceWith(bottom);paintChatUnread();
   }
   function mountMenuEditor(){
    if(!document.getElementById('accountDetails')||document.getElementById('menuPreferences'))return;
@@ -93,6 +128,7 @@
    document.getElementById('menuPreferencesReset').addEventListener('click',()=>{if(menuSaving)return;menuDraft=[...menuDefaults];menuDirty=true;window.NSKShellHost?.dirty(window);menuNotice='Standardmenyn är vald. Tryck Spara för att använda den.';renderMenuEditor();});
    document.getElementById('menuPreferencesReload').addEventListener('click',()=>{menuDirty=false;menuConflict=false;menuNotice='';window.NSKShellHost?.clean(window);void syncMenu(true);});
    renderMenuEditor();
+   if(location.hash==='#menuPreferences')requestAnimationFrame(()=>section.scrollIntoView({block:'start'}));
   }
   function renderMenuEditor(){
    const rows=document.getElementById('menuPreferenceRows');if(!rows)return;
@@ -132,7 +168,7 @@
    if(menuSaving||!menuVerified||!menuDirty)return;
    const scope=menuScope(),session=window.Auth.getToken(),shortcuts=[...menuDraft],revision=menuState.revision;
    menuSaving=true;menuNotice='Sparar…';renderMenuEditor();
-   try{const data=await menuRequest('PUT',{shortcuts,revision});if(menuScope()!==scope||window.Auth.getToken()!==session)return;cacheMenu(data);menuDirty=false;window.NSKShellHost?.clean(window);menuNotice='Menyn är sparad för ditt konto.';paintMenu();}
+   try{const data=await menuRequest('PUT',{shortcuts,revision});if(menuScope()!==scope||window.Auth.getToken()!==session)return;cacheMenu(data);menuDirty=false;window.NSKShellHost?.clean(window);menuNotice=window.APP_CONFIG?.TEST_LOCAL_MENU_PREFERENCES===true?'Menyn är sparad på den här enheten i testappen.':'Menyn är sparad för ditt konto.';paintMenu();}
    catch(error){if(menuScope()===scope){menuNotice=error.message;if(error.status===409){menuVerified=false;menuConflict=true;}}}
    finally{menuSaving=false;if(menuScope()===scope)renderMenuEditor();}
   }
@@ -281,12 +317,12 @@
       document.body.prepend(brand);
     }
     nav.innerHTML = '';
-    const visibleEntries=[...entries];
+    const visibleEntries=[...entries,['mer','Mer']];
     try { if(window.Auth){await window.Auth.init();if(window.Auth.getSession()?.permissions?.includes('users:manage'))visibleEntries.push(['anvandare','Användare']);} }catch{}
     mountCodes();
     for (const [slug,label] of visibleEntries) {
       const a = document.createElement('a');
-      a.href = '../' + slug + '/' + (slug==='skapapoolspel'?'?new=1':'');
+      a.href = menuHref(slug);
       a.textContent = label;
       if (slug === active) { a.classList.add('active'); a.setAttribute('aria-current','page'); }
       nav.append(a);
@@ -302,10 +338,10 @@
       }
       document.body.prepend(scroll);
     }
-    document.body.append(bottom);currentPage=active;menuState=cachedMenu();paintMenu();mountMenuEditor();void syncMenu();bindMobileViewport();bindChatPoll();decorateIcons();
+    document.body.append(bottom);currentPage=active;menuState=cachedMenu();paintMenu();mountMenuDirectory();mountMenuEditor();void syncMenu();bindMobileViewport();bindChatPoll();decorateIcons();
 
   }
-  function select(active){currentPage=active;window.dispatchEvent(new Event('nsk:chat-viewport'));paintMenu();document.querySelectorAll('nav.mainmenu a,.arena-bottom a').forEach(link=>{const selected=link.getAttribute('href')==='../'+active+'/';link.classList.toggle('active',selected);if(selected)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});document.querySelector('.arena-more>summary')?.classList.toggle('active',!!document.querySelector('.arena-more-menu a.active'));}
+  function select(active){currentPage=active;window.dispatchEvent(new Event('nsk:chat-viewport'));paintMenu();document.querySelectorAll('nav.mainmenu a,.arena-bottom a').forEach(link=>{const selected=link.getAttribute('href')==='../'+active+'/';link.classList.toggle('active',selected);if(selected)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});}
   window.NSKNavigation={select,refresh:render};
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render);
   else render();

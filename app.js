@@ -546,9 +546,11 @@ window.NSK2App = (() => {
         catch(error){if(NSKViewCache.denied(error))throw error;summaries=new Map(pools.map(p=>[String(p.id),null]));}
         if(!view.current())return;
         const data={pools,summaries:[...summaries]};view.save(data);
+        window.NSKCalendarActiveMatch?.setPools(pools);
         if(JSON.stringify(view.data)!==JSON.stringify(data))await initStartsidaPage(data);
       }catch(error){
         if(!view.current())return;
+        window.NSKCalendarActiveMatch?.setPools([]);
         if(NSKViewCache.denied(error)){NSKViewCache.clear();document.querySelectorAll('#activityList > details[data-pool-date]:not([data-svenskalag-pool])').forEach(n=>n.remove());box.replaceChildren();}
         setText('appError',view.data&&!NSKViewCache.denied(error)?'Visar senast hämtade uppgifter. Kunde inte uppdatera kalendern.':error.message);
       }
@@ -556,6 +558,7 @@ window.NSK2App = (() => {
     }
     try {
       const pools = viewData?.pools || await DB.listPools();
+      if(!viewData)window.NSKCalendarActiveMatch?.setPools(pools);
 
       const today = new Date();
       const localToday = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;

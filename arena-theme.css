@@ -534,3 +534,28 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
  .nsk-calendar-next .nsk-next-detail--gathering{color:#c5def8;font-weight:750;font-variant-numeric:tabular-nums}
  .nsk-calendar-next .nsk-next-detail--time{font-variant-numeric:tabular-nums}
 }
+
+/* Full navigation directory. The regular app chrome supplies the three shortcuts. */
+.nsk-menu-directory { max-width:860px; margin:0 auto 1.5rem; }
+.nsk-menu-heading { padding:.3rem .1rem .95rem; }
+.nsk-menu-heading h1 { margin:0 0 .25rem; font-size:clamp(2rem,4vw,2.65rem); letter-spacing:-.035em; }
+.nsk-menu-heading p { color:#b5c3d2; margin:0; }
+.nsk-menu-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.nsk-menu-grid .nsk-menu-group { margin:0; padding:14px; min-width:0; }
+.nsk-menu-group h2 { margin:0 0 8px; padding-left:9px; border-left:3px solid #ec4263; font-size:1.04rem; }
+.nsk-menu-group ul { list-style:none; margin:0; padding:0; }
+.nsk-menu-group li+li { border-top:1px solid #334455; }
+.nsk-menu-group a,.nsk-menu-edit-link { color:#eff4fa; text-decoration:none; min-height:52px; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:7px 8px; border-radius:7px; }
+.nsk-menu-group a:hover,.nsk-menu-edit-link:hover { background:#213244; }
+.nsk-menu-group a:focus-visible,.nsk-menu-edit-link:focus-visible { outline:2px solid #ff819a; outline-offset:2px; }
+.nsk-menu-group a strong,.nsk-menu-group a small { display:block; line-height:1.35; }
+.nsk-menu-group a small { color:#b7c4d2; margin-top:3px; }
+.nsk-menu-group a>span:last-child,.nsk-menu-edit-link>span { color:#ff819a; font-size:1.35rem; }
+.nsk-menu-edit-link { margin-top:12px; border:1px solid #425367; padding-inline:14px; }
+.nsk-calendar-live { border-left:4px solid #ec4263!important; }
+.nsk-calendar-live h2 { margin:.15rem 0 .5rem; }
+.nsk-calendar-live [role="status"]:empty { display:none; }
+#calendarActiveMatchActions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:8px; }
+#calendarActiveMatchActions button { text-align:left; margin:0; min-height:48px; }
+#calendarActiveMatchActions small { display:block; margin-top:4px; font-size:.8rem; font-weight:normal; }
+@media(max-width:600px){.nsk-menu-grid{grid-template-columns:1fr}}
