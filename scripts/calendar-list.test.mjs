@@ -38,3 +38,17 @@ test('date tile replaces only the redundant prefix and keeps the venue text',()=
  assert.equal(title('Söndag • 2026-12-06',date),'');
  assert.equal(title('Ort med • internt avskiljare',date),'Ort med • internt avskiljare');
 });
+
+test('collapsed pool shows the earliest known start across teams without inventing a time',()=>{
+ const first=context.window.NSKCalendarList.poolFirstStart;
+ assert.equal(first(['10:20','09:30:00','11:00']),'Första matchstart: 09:30');
+ assert.equal(first(['10:20','Tid ej angiven','00:00:00','09:30']),'Tidigaste angivna start: 09:30');
+ assert.equal(first(['','00:00','24:25','07:92','12:34:62']),'');
+ assert.equal(first([]),'');
+});
+
+test('the lazy SvenskaLag pool summary supplies match starts before opening',()=>{
+ const src=readFileSync(new URL('../svenskalag-home.js',import.meta.url),'utf8');
+ const start=src.indexOf('row.dataset.poolMatchStarts=matches.map');
+ assert.ok(start>=0&&start<src.indexOf('appendLazyCalendarCard(row,summary,()=>{',start));
+});

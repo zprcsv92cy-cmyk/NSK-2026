@@ -508,3 +508,10 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
   font-size:.84rem;line-height:1.2;padding:6px 9px;white-space:normal;text-align:center;max-width:100%
  }
 }
+
+@media screen{
+ html[data-nsk-theme="arena"] body.home-page #activityList .has-calendar-date-tile>.nsk-pool-first-start{
+  grid-column:2;grid-row:2;line-height:1.28;min-width:0;overflow-wrap:anywhere;font-weight:750;
+  font-variant-numeric:tabular-nums;color:#e4edf9;font-size:.88rem
+ }
+}
