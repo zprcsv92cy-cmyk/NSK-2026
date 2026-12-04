@@ -269,77 +269,134 @@
     $('exercisePreviewClose').focus();
   }
 
-  function makeAcademyCard(entry){
+  function archiveCard(title,metadata,actions){
     const card=document.createElement('article');card.className='archive-item';
-    card.append(text('h3',entry.title));
-    card.append(text('p',entry.category+' · '+entry.age+' · Hockeyakademin','small'));
-    card.append(text('p',entry.description));
-    const actions=document.createElement('div');actions.className='archive-actions';
-    const link=document.createElement('a');
+    const head=document.createElement('div');head.className='archive-item-head';
+    const info=document.createElement('div');
+    info.append(text('h3',title),text('p',metadata,'archive-item-meta'));
+    head.append(info,actions);card.append(head);return card;
+  }
+  function cardActions(){
+    const actions=document.createElement('div');actions.className='archive-actions';return actions;
+  }
+  function cardButton(label,action){
+    const button=text('button',label,'nsk-action nsk-action--neutral');
+    button.type='button';button.addEventListener('click',action);return button;
+  }
+  function appendDetails(card,...children){
+    const details=document.createElement('details');
+    details.append(text('summary','Detaljer'),...children);card.append(details);
+  }
+  function makeAcademyCard(entry){
+    const actions=cardActions(),link=document.createElement('a');
     link.href=entry.hasDirectLink?entry.sourceUrl:entry.searchUrl;
     link.target='_blank';link.rel='noopener noreferrer';
-    link.className='archive-source-link';
-    link.textContent=entry.hasDirectLink?'Visa originalövning ↗':'Sök originalövning ↗';
-    if(!entry.hasDirectLink){
-      card.append(text('p','Ingen verifierad direktlänk finns ännu. Sökningen visar möjliga originalträffar – kontrollera att rätt övning öppnas.','small'));
-    }
-    actions.append(link);card.append(actions);return card;
+    link.className='nsk-action nsk-action--neutral';
+    link.textContent=entry.hasDirectLink?'Öppna ↗':'Sök original ↗';
+    link.setAttribute('aria-label',(entry.hasDirectLink?'Öppna originalövning: ':'Sök originalövning: ')+entry.title);
+    actions.append(link);
+    const card=archiveCard(entry.title,[entry.category,entry.age].filter(Boolean).join(' · '),actions);
+    const descriptions=[];
+    if(entry.description&&!entry.description.startsWith('Övning ur Hockeyakademins offentliga register.'))
+      descriptions.push(text('p',entry.description));
+    if(!entry.hasDirectLink)descriptions.push(text('p','Kontrollera att sökningen leder till rätt övning.'));
+    if(descriptions.length)appendDetails(card,...descriptions);
+    return card;
   }
   function makeCard(entry,uploaded,index=0){
-    const card=document.createElement('article');card.className='archive-item';
-    card.append(text('h3',entry.title),text('p',entry.category+(uploaded?'':' · '+entry.minutes+' min'),'small'),text('p',entry.description));
-    if(!uploaded){card.append(text('p','Material: '+entry.equipment),text('p','Tränartips: '+entry.coaching));}
-    const buttons=document.createElement('div');buttons.className='archive-actions';
+    const actions=cardActions(),secondary=cardActions();
+    const card=archiveCard(entry.title,entry.category+(uploaded?'':' · '+entry.minutes+' min'),actions);
     if(uploaded){
       const canView=entry.blob instanceof Blob && (/^image\//.test(entry.blob.type)||entry.blob.type==='application/pdf'||/\.(svg|png|jpe?g|webp|pdf)$/i.test(entry.filename||''));
-      if(canView){
-        const view=document.createElement('button');view.type='button';view.textContent='Visa';
-        view.addEventListener('click',()=>openPreview(entry,true,index));buttons.append(view);
-      }
-      const download=document.createElement('button');download.type='button';download.textContent='Hämta fil';
-      download.addEventListener('click',()=>{
+      const download=cardButton('Hämta fil',()=>{
         const url=URL.createObjectURL(entry.blob);
         const a=document.createElement('a');a.href=url;a.download=entry.filename;a.click();
         setTimeout(()=>URL.revokeObjectURL(url),60000);
       });
-      const remove=document.createElement('button');remove.type='button';remove.textContent='Ta bort';
-      remove.addEventListener('click',async()=>{if(!confirm('Ta bort filen från den här webbläsaren?'))return;await deleteFile(entry.id);await render();});
-      buttons.append(download,remove);
+      if(canView){
+        actions.append(cardButton('Visa',()=>openPreview(entry,true,index)));
+        secondary.append(download);
+      }else actions.append(download);
+      secondary.append(cardButton('Ta bort',async()=>{
+        if(!confirm('Ta bort filen från den här webbläsaren?'))return;
+        try{await deleteFile(entry.id);await render();$('exerciseFileMessage').textContent='Filen togs bort.';}
+        catch{$('exerciseFileMessage').textContent='Filen kunde inte tas bort.';}
+      }));
+      appendDetails(card,...(entry.description?[text('p',entry.description)]:[]),secondary);
     }else{
-      const view=document.createElement('button');view.type='button';view.textContent='Visa';
-      view.addEventListener('click',()=>openPreview(entry,false,index));buttons.append(view);
-      const print=document.createElement('button');print.type='button';print.textContent='Skriv ut övning';
-      print.addEventListener('click',()=>{openPreview(entry,false,index);document.body.classList.add('archive-preview-print');window.print();});
-      buttons.append(print);
+      actions.append(cardButton('Visa',()=>openPreview(entry,false,index)));
+      secondary.append(cardButton('Skriv ut övning',()=>{openPreview(entry,false,index);document.body.classList.add('archive-preview-print');window.print();}));
+      appendDetails(card,text('p',entry.description),text('p','Material: '+entry.equipment),text('p','Tränartips: '+entry.coaching),secondary);
     }
-    card.append(buttons);return card;
+    return card;
+  }
+  const pageSize=12;
+  let sourceScope='',academyLimit=pageSize,fileFilterVersion=0,academyMatches=[];
+  function renderAcademyMore(){
+    const root=$('exerciseAcademyList'),last=root.children.length;
+    for(const entry of academyMatches.slice(last,academyLimit))root.append(makeAcademyCard(entry));
+    $('exerciseMore').hidden=root.children.length>=academyMatches.length;
+    return root.children[last];
   }
   async function render(){
-    const source=$('exerciseAcademyList');source.replaceChildren();
-    const selected=$('exerciseSource').value;
-    if(selected!=='nsk')for(const entry of fullAcademyItems.filter(match))source.append(makeAcademyCard(entry));
-    if(selected==='nsk')source.append(text('p','Visa alla källor eller välj Hockeyakademin för att se originalövningarna.'));
-    if(selected==='academy'&&!fullAcademyItems.some(match))source.append(text('p','Inga övningar matchar sökningen.'));
-    const list=$('exerciseList');list.replaceChildren();
-    if(selected!=='academy')for(const [index,entry] of items.entries())if(match(entry))list.append(makeCard(entry,false,index));
-    const container=$('exerciseUserFiles');container.replaceChildren();
-    try{
-      const files=(await getFiles()).sort((a,b)=>b.created-a.created);
-      for(const entry of (selected==='academy'?[]:files.filter(match)))container.append(makeCard(entry,true));
-      if(!files.length)container.append(text('p','Inga egna filer sparade ännu.'));
-      $('exerciseStatus').textContent=(selected==='nsk'?0:fullAcademyItems.filter(match).length)+' Hockeyakademin · '+(selected==='academy'?0:items.filter(match).length)+' NSK · '+(selected==='academy'?0:files.filter(match).length)+' egna filer';
-    }catch{container.append(text('p','Filarkivet kunde inte öppnas i den här webbläsaren.'));$('exerciseStatus').textContent='De färdiga övningarna är tillgängliga.';}
+    const version=++fileFilterVersion;
+    const showAcademy=sourceScope===''||sourceScope==='academy';
+    const showNsk=sourceScope===''||sourceScope==='nsk';
+    const showFiles=sourceScope===''||sourceScope==='files';
+    academyMatches=showAcademy?fullAcademyItems.filter(match):[];
+    const nskMatches=showNsk?items.map((entry,index)=>[entry,index]).filter(([entry])=>match(entry)):[];
+    const filterCount=Number(Boolean($('exerciseAge').value))+Number(Boolean($('exerciseCategory').value));
+    $('exerciseFilterLabel').textContent=filterCount?'Filter ('+filterCount+')':'Filter';
+    const list=$('exerciseList'),academy=$('exerciseAcademyList'),container=$('exerciseUserFiles');
+    list.replaceChildren(...nskMatches.map(([entry,index])=>makeCard(entry,false,index)));
+    $('exerciseNskSection').hidden=nskMatches.length===0;
+    academy.replaceChildren();
+    $('exerciseAcademySection').hidden=!showAcademy||(!academyMatches.length&&sourceScope!=='academy');
+    renderAcademyMore();
+    $('exerciseFileSection').hidden=!showFiles;
+    $('exerciseEmpty').hidden=true;
+    let files=[],unavailable=false;
+    if(showFiles){
+      try{files=(await getFiles()).sort((a,b)=>b.created-a.created);}
+      catch{unavailable=true;}
+    }
+    if(version!==fileFilterVersion)return;
+    const fileMatches=files.filter(match);
+    const total=academyMatches.length+nskMatches.length+fileMatches.length;
+    const focused=document.activeElement,hadFocus=container.contains(focused);
+    container.replaceChildren(...fileMatches.map(entry=>makeCard(entry,true)));
+    if(showFiles&&unavailable)container.append(text('p','Filarkivet kunde inte öppnas.','archive-status'));
+    else if(showFiles&&!files.length)container.append(text('p','Inga filer sparade på enheten.','archive-status'));
+    if(hadFocus&&!focused.isConnected)$('exerciseUploadToggle').focus({preventScroll:true});
+    $('exerciseEmpty').hidden=total>0||unavailable||(sourceScope==='files'&&!files.length);
+    $('exerciseStatus').textContent=total===1?'1 träff':total+' träffar';
+  }
+  function applyFilters(){
+    academyLimit=pageSize;
+    return render();
+  }
+  function selectScope(value){
+    sourceScope=value;
+    for(const button of document.querySelectorAll('[data-exercise-source]'))
+      button.setAttribute('aria-pressed',String(button.dataset.exerciseSource===value));
+    return applyFilters();
+  }
+  function setUploadOpen(open){
+    $('exerciseUpload').hidden=!open;
+    $('exerciseUploadToggle').setAttribute('aria-expanded',String(open));
+    if(open){void selectScope('files');$('exerciseTitle').focus();}
+    else $('exerciseUploadToggle').focus({preventScroll:true});
   }
   document.addEventListener('DOMContentLoaded',()=>{
     $('exerciseBackup').onclick=async()=>{
       const button=$('exerciseBackup');button.disabled=true;
-      try{const files=await getFiles();if(!files.length)throw Error('Det finns inga egna filer att säkerhetskopiera.');const backup=await NSKExerciseBackup.encode(files),url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='nsk-ovningar-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);$('exerciseStatus').textContent='Säkerhetskopian är skapad. Spara filen på en säker plats.';}
-      catch(error){$('exerciseStatus').textContent=error.message;}finally{button.disabled=false;}
+      try{const files=await getFiles();if(!files.length)throw Error('Det finns inga egna filer att säkerhetskopiera.');const backup=await NSKExerciseBackup.encode(files),url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='nsk-ovningar-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);$('exerciseFileMessage').textContent='Säkerhetskopian är skapad. Spara filen på en säker plats.';}
+      catch(error){$('exerciseFileMessage').textContent=error.message;}finally{button.disabled=false;}
     };
     $('exerciseRestore').onchange=async()=>{
       const input=$('exerciseRestore'),file=input.files[0];if(!file)return;input.disabled=true;
-      try{if(file.size>72*1024*1024)throw Error('Säkerhetskopian är för stor.');const records=NSKExerciseBackup.decode(JSON.parse(await file.text()));if(!records.length)throw Error('Säkerhetskopian är tom.');if(!confirm('Lägg till '+records.length+' övningsfiler? Befintliga filer behålls.'))return;await restoreFiles(records);await render();$('exerciseStatus').textContent=records.length+' filer återställda. Befintliga filer behölls.';}
-      catch(error){$('exerciseStatus').textContent='Kunde inte återställa: '+error.message;}finally{input.value='';input.disabled=false;}
+      try{if(file.size>72*1024*1024)throw Error('Säkerhetskopian är för stor.');const records=NSKExerciseBackup.decode(JSON.parse(await file.text()));if(!records.length)throw Error('Säkerhetskopian är tom.');if(!confirm('Lägg till '+records.length+' övningsfiler? Befintliga filer behålls.'))return;await restoreFiles(records);await render();$('exerciseFileMessage').textContent=records.length+' filer återställda. Befintliga filer behölls.';}
+      catch(error){$('exerciseFileMessage').textContent='Kunde inte återställa: '+error.message;}finally{input.value='';input.disabled=false;}
     };
     $('exercisePreviewClose').addEventListener('click',closePreview);
     $('exercisePreviewPrint').addEventListener('click',()=>{document.body.classList.add('archive-preview-print');window.print();});
@@ -353,21 +410,35 @@
         else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
       }
     });
-    $('exerciseSearch').addEventListener('input',render);
-    $('exerciseCategory').addEventListener('change',render);
-    $('exerciseSource').addEventListener('change',render);
-    $('exerciseAge').addEventListener('change',render);
+    $('exerciseUploadToggle').addEventListener('click',()=>{
+      setUploadOpen($('exerciseUpload').hidden||$('exerciseFileSection').hidden);
+    });
+    $('exerciseUploadClose').addEventListener('click',()=>setUploadOpen(false));
+    for(const button of document.querySelectorAll('[data-exercise-source]'))
+      button.addEventListener('click',()=>selectScope(button.dataset.exerciseSource));
+    $('exerciseMore').addEventListener('click',()=>{
+      academyLimit+=pageSize;
+      renderAcademyMore()?.querySelector('a')?.focus({preventScroll:true});
+    });
+    $('exerciseSearch').addEventListener('input',applyFilters);
+    $('exerciseCategory').addEventListener('change',applyFilters);
+    $('exerciseAge').addEventListener('change',applyFilters);
+    $('exerciseResetFilters').addEventListener('click',()=>{
+      $('exerciseAge').value='';$('exerciseCategory').value='';void applyFilters();
+    });
     $('exerciseUpload').addEventListener('submit',async event=>{
       event.preventDefault();const file=$('exerciseFile').files[0];
       const allowed=/\.(pdf|doc|docx|txt|png|jpe?g|webp)$/i;
-      if(!file||file.size>15*1024*1024||!allowed.test(file.name)){$('exerciseStatus').textContent='Välj en tillåten fil på högst 15 MB.';return;}
+      if(!file||file.size>15*1024*1024||!allowed.test(file.name)){$('exerciseFileMessage').textContent='Välj en tillåten fil på högst 15 MB.';return;}
       const button=$('exerciseUpload').querySelector('button');button.disabled=true;
       try{
         const record={id:crypto.randomUUID(),title:$('exerciseTitle').value.trim(),description:$('exerciseDescription').value.trim(),category:$('exerciseUploadCategory').value,filename:file.name,blob:file,created:Date.now()};
         if(!record.title)throw Error('Namn saknas');
         await saveFile(record);
-        $('exerciseUpload').reset();window.NSKShellHost?.clean?.(window);await render();$('exerciseStatus').textContent='Filen har sparats lokalt i den här webbläsaren.';
-      }catch(error){$('exerciseStatus').textContent='Kunde inte spara filen: '+(error.message||'okänt fel');}finally{button.disabled=false;}
+        $('exerciseUpload').reset();setUploadOpen(false);window.NSKShellHost?.clean?.(window);
+        $('exerciseSearch').value='';$('exerciseCategory').value='';$('exerciseAge').value='';
+        await selectScope('files');$('exerciseFileMessage').textContent='Filen har sparats lokalt i den här webbläsaren.';
+      }catch(error){$('exerciseFileMessage').textContent='Kunde inte spara filen: '+(error.message||'okänt fel');}finally{button.disabled=false;}
     });
     render();
   });
