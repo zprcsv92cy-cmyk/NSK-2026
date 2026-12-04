@@ -29,6 +29,10 @@ test('training import marks both coach and material roles, counts one person and
   w.eval(read('training-groups.js'));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));const get=id=>w.document.getElementById(id);
   async function until(check){for(let i=0;i<100;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw Error(get('trainingStatus').textContent);}
   await until(()=>get('trainingRoster').children.length===1);
+  get('trainingImportText').value='Anmälda\nKommer 1+0\nAnna Spelare | Kan ej';get('trainingImportRead').click();
+  assert.match(get('trainingImportStatus').textContent,/Importen stoppades.*Anna Spelare/);
+  assert.equal(get('trainingImportApply').disabled,true);
+  get('trainingImportApply').click();assert.equal(writes.length,0);
   get('trainingImportText').value='Anmälda\nKommer Kan ej Kallade\n1+2 1+2 1+2\nAnna Spelare\nPatrik Tränare\nLisa Lagledare';get('trainingImportRead').click();await until(()=>!get('trainingImportApply').disabled);
   assert.match(get('trainingImportStatus').textContent,/1 lagledare säkert identifierade/);assert.match(get('trainingImportStatus').textContent,/Matchade i NSK: 1 spelare och 2 ledare/);
   let review='';

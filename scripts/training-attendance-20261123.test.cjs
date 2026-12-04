@@ -162,3 +162,27 @@ test('cropped Kommer lists preserve roster matching and reject other response la
   assert.equal(context.prepare(header+'\n'+text),null);
  }
 });
+
+test('explicit inline responses are rejected before attendance normalization strips columns',()=>{
+ const roster=[{id:1,full_name:'Nina Nordin'},{id:2,full_name:'Mira Sand'},{id:3,full_name:'Klara Kihl'}];
+ const context={players:roster,coaches:[],equipment:[],leaders:[]};
+ vm.createContext(context);
+ vm.runInContext(js.slice(begin,end)+';this.analyze=analyzeAttendanceInputs;',context);
+ const positives='Anmälda\nKommer 2+0\nMira Sand\nKlara Kihl';
+ const marked=[
+  'Nina Nordin | Kan ej','Nina Nordin\tKommer inte','Nina Nordin; Nej',
+  'Nina Nordin – Kommer ej','Nina Nordin (Kan ej)','Nina Nordin kan inte',
+  'Nina Nordin | Spelare | Ej svarat','Nina Nordin | Kallad','Nina Nordin | Kan ej: sjuk',
+  'Nina Nordin | (Avböjt)'
+ ];
+ for(const line of marked){
+  const r=context.analyze(positives+'\n'+line,'');
+  assert.equal(r.nonAttending.length,1,line);
+  assert.deepEqual([...r.matches.map(p=>p.id)],[2,3],line);
+ }
+ const conflict=context.analyze('','Anmälda\nKommer 1+0\nNina Nordin | Kan ej\n__OCR_PASS__\nAnmälda\nKommer 1+0\nNina Nordin');
+ assert.equal(conflict.nonAttending.length,1,'an alternate OCR pass must not erase the contradictory response');
+ const normal=context.analyze(positives+' | kan ej köra till träningen\nKan ej 1+0\nNina Nordin','');
+ assert.equal(normal.nonAttending.length,0,'ignore comments and non-attending sections below the Kommer list');
+ assert.deepEqual([...normal.matches.map(p=>p.id)],[2,3]);
+});
