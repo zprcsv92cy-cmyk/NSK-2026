@@ -11,7 +11,7 @@
 <title>Övningsarkiv – NSK</title><meta name="theme-color" content="#b11226">
 <script src="../version.js?v=872"></script>
 <script>document.write('<script src="../print-view.js?v='+window.NSK_VERSION+'" defer><\/script>');</script>
-<script>document.write('<link rel="stylesheet" href="../app.css?v='+window.NSK_VERSION+'">');document.write('<script src="../auth.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-rink-preview.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../hockeyakademin-catalog.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-backup.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-archive.js?v='+window.NSK_VERSION+'"><\/script>');</script>
+<script>document.write('<link rel="stylesheet" href="../app.css?v='+window.NSK_VERSION+'">');document.write('<script src="../auth.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-rink-preview.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../hockeyakademin-catalog.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../rink-archive-record.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-backup.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-archive.js?v='+window.NSK_VERSION+'"><\/script>');</script>
 <style>
 .archive-top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 14px}
 .archive-top h1{margin:0;font-size:clamp(1.55rem,4vw,2rem)}
@@ -51,6 +51,9 @@ html[data-nsk-theme="arena"] body .archive-sources button[aria-pressed=true]{bac
 .archive-file-form input,.archive-file-form select,.archive-file-form textarea{box-sizing:border-box;min-width:0;width:100%;font-size:16px}
 .archive-help{margin:8px 0 14px}
 .archive-help .archive-actions{margin-bottom:8px}
+.archive-file-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.archive-file-head h2{margin:0}.archive-file-head button{width:auto;min-height:44px;margin:0}
+html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{background:#492132;color:white;border-color:#e65371;box-shadow:inset 0 -3px 0 #e65371}
 .archive-file-message{margin:6px 0}
 .archive-file-message:empty{display:none}
 #exerciseLocalBackup{margin:8px 0}
@@ -113,7 +116,8 @@ html[data-nsk-theme="arena"] body .archive-sources button[aria-pressed=true]{bac
 <section class="archive-section" id="exerciseNskSection" aria-labelledby="exerciseNskTitle">
 <h2 id="exerciseNskTitle">NSK:s övningar</h2><div id="exerciseList" class="archive-list"></div></section>
 <section class="archive-section" id="exerciseFileSection" aria-labelledby="exerciseFilesTitle">
-<h2 id="exerciseFilesTitle">Mina träningsfiler</h2>
+<div class="archive-file-head"><h2 id="exerciseFilesTitle">Mina träningsfiler</h2>
+<button type="button" class="nsk-action nsk-action--neutral" id="exerciseDrawingsOnly" aria-pressed="false">Bara ritningar</button></div>
 <p id="exerciseFileMessage" class="archive-file-message" role="status" aria-live="polite"></p>
 <form id="exerciseUpload" class="archive-file-form" hidden>
 <label>Namn<input id="exerciseTitle" maxlength="100" required placeholder="Ex. Puckbana med avslut"></label>

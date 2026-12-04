@@ -142,3 +142,7 @@ body.rink-fullscreen.rink-tidy-previewing .rink-container{bottom:var(--rink-prev
 .rink-tidy-radius input{display:block;box-sizing:border-box;width:100%;min-height:44px;margin:0;padding:0;accent-color:#ed4361;touch-action:pan-y}
 .rink-tidy-radius>span{display:flex;justify-content:space-between;font-size:.7rem;color:#bac8d6}
 .rink-tidy-radius:has(input:disabled){opacity:.5}
+
+.rink-entry-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.rink-entry-actions a{width:auto;min-height:44px;display:inline-flex;align-items:center;padding:8px 12px;text-decoration:none}
+.rink-entry-actions button{margin:0}

@@ -222,7 +222,8 @@
     const query=$('exerciseSearch').value.trim().toLocaleLowerCase('sv');
     const cat=$('exerciseCategory').value;
     const aliases={'Skridskoteknik':['Skridskoåkning'],'Puckkontroll':['Klubbteknik'],'Passningar':['Passning och mottagning'],'Skott':['Skott och målskytte'],'Spelsituationer':['Spela spelet','Närkampsspel']};
-    const matchesCategory=!cat||entry.category===cat||(aliases[cat]||[]).some(c=>entry.category.includes(c));
+    const categories=Array.isArray(entry.categories)&&entry.categories.length?entry.categories:[entry.category].filter(Boolean);
+    const matchesCategory=!cat||categories.some(category=>category===cat||(aliases[cat]||[]).some(c=>category.includes(c)));
     const age=$('exerciseAge').value;
     const matchesAge=!age||!entry.age||entry.age.includes(age)||entry.age==='Alla';
     return matchesCategory&&matchesAge&&(!query||(entry.title+' '+entry.description+' '+entry.category+' '+(entry.age||'')).toLocaleLowerCase('sv').includes(query));
@@ -305,7 +306,9 @@
   }
   function makeCard(entry,uploaded,index=0){
     const actions=cardActions(),secondary=cardActions();
-    const card=archiveCard(entry.title,entry.category+(uploaded?'':' · '+entry.minutes+' min'),actions);
+    const drawing=uploaded&&window.NSKRinkArchive?.isDrawing(entry);
+    const editable=drawing&&window.NSKRinkArchive.canEdit(entry);
+    const card=archiveCard(entry.title,entry.category+(uploaded?(drawing?' · Ritning':''):' · '+entry.minutes+' min'),actions);
     if(uploaded){
       const canView=entry.blob instanceof Blob && (/^image\//.test(entry.blob.type)||entry.blob.type==='application/pdf'||/\.(svg|png|jpe?g|webp|pdf)$/i.test(entry.filename||''));
       const download=cardButton('Hämta fil',()=>{
@@ -313,7 +316,14 @@
         const a=document.createElement('a');a.href=url;a.download=entry.filename;a.click();
         setTimeout(()=>URL.revokeObjectURL(url),60000);
       });
-      if(canView){
+      if(editable){
+        const open=text('a','Redigera','nsk-action nsk-action--primary');
+        open.href='../ritverktyg/?ritning='+encodeURIComponent(entry.id);
+        open.setAttribute('aria-label','Redigera ritning: '+entry.title);
+        actions.append(open);
+        if(canView)secondary.append(cardButton('Visa',()=>openPreview(entry,true,index)));
+        secondary.append(download);
+      }else if(canView){
         actions.append(cardButton('Visa',()=>openPreview(entry,true,index)));
         secondary.append(download);
       }else actions.append(download);
@@ -331,7 +341,7 @@
     return card;
   }
   const pageSize=12;
-  let sourceScope='',academyLimit=pageSize,fileFilterVersion=0,academyMatches=[];
+  let sourceScope='',drawingsOnly=false,academyLimit=pageSize,fileFilterVersion=0,academyMatches=[];
   function renderAcademyMore(){
     const root=$('exerciseAcademyList'),last=root.children.length;
     for(const entry of academyMatches.slice(last,academyLimit))root.append(makeAcademyCard(entry));
@@ -361,12 +371,12 @@
       catch{unavailable=true;}
     }
     if(version!==fileFilterVersion)return;
-    const fileMatches=files.filter(match);
+    const fileMatches=files.filter(entry=>(!drawingsOnly||window.NSKRinkArchive?.isDrawing(entry))&&match(entry));
     const total=academyMatches.length+nskMatches.length+fileMatches.length;
     const focused=document.activeElement,hadFocus=container.contains(focused);
     container.replaceChildren(...fileMatches.map(entry=>makeCard(entry,true)));
     if(showFiles&&unavailable)container.append(text('p','Filarkivet kunde inte öppnas.','archive-status'));
-    else if(showFiles&&!files.length)container.append(text('p','Inga filer sparade på enheten.','archive-status'));
+    else if(showFiles&&!files.length)container.append(text('p',drawingsOnly?'Inga ritningar sparade på enheten.':'Inga filer sparade på enheten.','archive-status'));
     if(hadFocus&&!focused.isConnected)$('exerciseUploadToggle').focus({preventScroll:true});
     $('exerciseEmpty').hidden=total>0||unavailable||(sourceScope==='files'&&!files.length);
     $('exerciseStatus').textContent=total===1?'1 träff':total+' träffar';
@@ -377,6 +387,8 @@
   }
   function selectScope(value){
     sourceScope=value;
+    if(value!=='files')drawingsOnly=false;
+    $('exerciseDrawingsOnly')?.setAttribute('aria-pressed',String(drawingsOnly));
     for(const button of document.querySelectorAll('[data-exercise-source]'))
       button.setAttribute('aria-pressed',String(button.dataset.exerciseSource===value));
     return applyFilters();
@@ -384,7 +396,7 @@
   function setUploadOpen(open){
     $('exerciseUpload').hidden=!open;
     $('exerciseUploadToggle').setAttribute('aria-expanded',String(open));
-    if(open){void selectScope('files');$('exerciseTitle').focus();}
+    if(open){drawingsOnly=false;void selectScope('files');$('exerciseTitle').focus();}
     else $('exerciseUploadToggle').focus({preventScroll:true});
   }
   document.addEventListener('DOMContentLoaded',()=>{
@@ -410,6 +422,7 @@
         else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
       }
     });
+    $('exerciseDrawingsOnly')?.addEventListener('click',()=>{drawingsOnly=!drawingsOnly;void selectScope('files');});
     $('exerciseUploadToggle').addEventListener('click',()=>{
       setUploadOpen($('exerciseUpload').hidden||$('exerciseFileSection').hidden);
     });
@@ -440,6 +453,9 @@
         await selectScope('files');$('exerciseFileMessage').textContent='Filen har sparats lokalt i den här webbläsaren.';
       }catch(error){$('exerciseFileMessage').textContent='Kunde inte spara filen: '+(error.message||'okänt fel');}finally{button.disabled=false;}
     });
-    render();
+    document.addEventListener('nsk:page-show',()=>{void render();});
+    if(new URLSearchParams(location.search).get('visa')==='ritningar'){
+      drawingsOnly=true;void selectScope('files');
+    }else void render();
   });
 })();
