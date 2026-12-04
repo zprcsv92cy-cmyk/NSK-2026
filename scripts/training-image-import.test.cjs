@@ -182,11 +182,94 @@ test('Å/A collisions cannot assign another role: exact pasted names work and am
  const ambiguous=[];
  const opts={onAmbiguous:name=>ambiguous.push(name)};
  assert.equal(context.parse('Anmälda\nKommer 1+0\nAlex Ågren',undefined,opts).length,0);
- assert.deepEqual(ambiguous,['alex agren']);
+ assert.deepEqual(ambiguous,['Alex Ågren']);
  const exact=context.parse('Alex A\u030agren',undefined,{manual:true});
  assert.equal(exact.length,1);assert.equal(exact[0].kind,'player');assert.equal(exact[0].id,1);
  const coach=context.parse('Alex Agren',undefined,{manual:true});
  assert.equal(coach.length,1);assert.equal(coach[0].kind,'coach');assert.deepEqual([...coach[0].equipmentIds],['m-7']);
  context.coaches[0].full_name='Alex Ågren';
  assert.equal(context.parse('Alex Ågren',undefined,{manual:true,...opts}).length,0,'identical people in different roles still require manual selection');
+});
+
+function attendanceUi({save,ocr=[]}={}){
+ const vm=require('node:vm');
+ const parserStart=js.indexOf('  const normalized =');
+ const parserEnd=js.indexOf('  let restoreGeneration=',parserStart);
+ const importStart=js.indexOf('  // Import is explicitly reviewed');
+ const importEnd=js.indexOf('  window.NSKAttendanceImport=',importStart);
+ const nodes=new Map(),writes=[],confirmations=[];
+ const node=id=>{
+  if(!nodes.has(id))nodes.set(id,{value:'',files:[],disabled:false,textContent:'',events:new Map(),
+   addEventListener(event,cb){this.events.set(event,[...(this.events.get(event)||[]),cb]);}});
+  return nodes.get(id);
+ };
+ node('trainingDate').value='2026-12-07';
+ const context={
+  players:[{id:1,full_name:'Ada Holm'},{id:2,full_name:'Nina Sund'}],
+  coaches:[{id:7,full_name:'Sam Ek'}],
+  equipment:[{id:'m-7',coach_id:7,full_name:'Sam Ek'},{id:'m-9',full_name:'Kim Lund'}],
+  leaders:[{id:'l-1',full_name:'Robin Alm'}],
+  loadedDate:'2026-12-07',team:'NSK Test',Auth:{activeTeam:()=>context.teamNow},
+  teamNow:'NSK Test',$:node,window:{confirm:text=>{confirmations.push(text);return true;}},
+  captureTraining:()=>({selected:[...context.selected],selectedCoaches:[
+   ...context.selectedCoaches,...[...context.selectedEquipment].map(id=>'equipment:'+id)]}),
+  persist:()=>{const snapshot=context.captureTraining();writes.push(snapshot);return Promise.resolve(save?save(snapshot):snapshot);}
+ };
+ for(const name of ['reconcileGoalieAttendance','balanceColorGroups','renderRoster','renderCoaches','renderEquipment','renderGoalieSelectors','renderGroups'])context[name]=()=>{};
+ vm.runInNewContext(js.slice(parserStart,parserEnd)+js.slice(importStart,importEnd)+
+  ';readImageText=async()=>ocr.join("\\n__OCR_PASS__\\n");initImport();',Object.assign(context,{ocr}));
+ const fire=async(id,event='click')=>{for(const cb of node(id).events.get(event)||[])await cb();};
+ return {node,context,fire,writes,confirmations};
+}
+
+test('complete pasted Kommer list saves all three roles, counts a dual role once and skips lagledare',async()=>{
+ const ui=attendanceUi();
+ ui.node('trainingImportText').value='Anmälan\nKommer 9+9\nAnmälda\nKommer 1+3\nAda H\nSam E\nKim L\nRobin Alm\nKan ej\nNina Sund';
+ await ui.fire('trainingImportRead');
+ assert.equal(ui.node('trainingImportApply').disabled,false);
+ assert.equal(ui.writes.length,0);
+ await ui.fire('trainingImportApply');
+ assert.deepEqual(ui.writes,[{selected:['1'],selectedCoaches:['7','equipment:m-7','equipment:m-9']}]);
+ assert.match(ui.confirmations[0],/Tränare och materialförvaltare · Sam Ek/);
+ assert.doesNotMatch(ui.confirmations[0],/Robin Alm|Nina Sund/);
+ assert.match(ui.node('trainingImportStatus').textContent,/3 deltagare.*sparad/);
+});
+
+test('pasting an unknown name or incomplete counted list cannot overwrite saved attendance',async()=>{
+ const ui=attendanceUi();
+ for(const [text,reason] of [['Ada Holm\nTova Vik',/Hittade inte i truppen: Tova Vik/],
+  ['Anmälda\nKommer 2+0\nAda Holm',/Importen stoppades/]]){
+  ui.node('trainingImportText').value=text;
+  await ui.fire('trainingImportRead');
+  assert.match(ui.node('trainingImportStatus').textContent,reason);
+  assert.equal(ui.node('trainingImportApply').disabled,true);
+  await ui.fire('trainingImportApply');
+ }
+ assert.equal(ui.writes.length,0);
+ assert.equal(ui.confirmations.length,0);
+});
+
+test('different counts from OCR passes block import even if one count matches the roster',async()=>{
+ const ui=attendanceUi({ocr:['Anmälda\nKommer 1+0\nAda Holm','Anmälda\nKommer\n2+0\nAda Holm']});
+ ui.node('trainingImportImages').files=[{type:'image/png'}];
+ await ui.fire('trainingImportRead');
+ assert.match(ui.node('trainingImportStatus').textContent,/inte läsas entydigt/);
+ assert.equal(ui.node('trainingImportApply').disabled,true);
+ await ui.fire('trainingImportApply');
+ assert.equal(ui.writes.length,0);
+});
+
+test('team switch after reading invalidates import and write failure is never reported as saved',async()=>{
+ const stale=attendanceUi();
+ stale.node('trainingImportText').value='Ada Holm';
+ await stale.fire('trainingImportRead');
+ stale.context.teamNow='NSK Other';
+ await stale.fire('trainingImportApply');
+ assert.match(stale.node('trainingImportStatus').textContent,/Laget har ändrats/);
+ assert.equal(stale.writes.length,0);
+ const disrupted=attendanceUi({save:()=>null});
+ disrupted.node('trainingImportText').value='Ada Holm';
+ await disrupted.fire('trainingImportRead');
+ await disrupted.fire('trainingImportApply');
+ assert.match(disrupted.node('trainingImportStatus').textContent,/inte bekräftad/);
 });
