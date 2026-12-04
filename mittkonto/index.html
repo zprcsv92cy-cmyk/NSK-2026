@@ -41,6 +41,7 @@ document.write('<script src="../auth.js?v=' + window.NSK_VERSION + '"><\/script>
 </div>
 <p><a href="../login/" id="accountLogin" hidden>Logga in</a></p>
 </section>
+<section class="card" id="rememberedDeviceSection" hidden><h2>Inloggade enheter</h2><p>Här visas enheter där du valt att hålla dig inloggad.</p><ul id="rememberedDevices"></ul><p id="rememberedDeviceStatus" role="status"></p></section>
 <section id="passwordChangeSection" class="card" hidden><h2>Byt lösenord</h2><form id="changePasswordForm"><label>Nuvarande lösenord<input id="currentPassword" type="password" autocomplete="current-password" required maxlength="1024"></label><label>Nytt lösenord (minst 12 tecken)<input id="changeNewPassword" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label><label>Bekräfta nytt lösenord<input id="changeConfirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label><button id="changePasswordSubmit" class="nsk-action nsk-action--save" type="submit">Byt lösenord</button><p id="changePasswordMessage" role="status"></p></form></section>
 </div>
 <script>
@@ -66,6 +67,32 @@ document.write('<script src="../auth.js?v=' + window.NSK_VERSION + '"><\/script>
    document.getElementById('accountDetails').prepend(actions);
   }
   document.getElementById('accountName').textContent='Namn: '+(identity.user?.name||identity.user?.email||'Användare');
+  if(await Auth.canRemember()){
+   const deviceList=document.getElementById('rememberedDevices'),deviceStatus=document.getElementById('rememberedDeviceStatus');
+   const renderDevices=async()=>{
+    try{
+     const {devices}=await Auth.rememberedDevices();deviceList.replaceChildren();
+     deviceStatus.textContent=devices.length?'':'Inga sparade enheter.';
+     for(const device of devices){
+      const item=document.createElement('li'),label=document.createElement('span'),button=document.createElement('button');
+      label.textContent=device.label+(device.current?' (den här enheten)':'')+' · senast använd '+device.last_used_at.slice(0,10)+' ';
+      button.type='button';button.textContent='Logga ut enheten';
+      button.addEventListener('click',async()=>{
+       if(!window.confirm('Logga ut '+device.label+'?'))return;
+       button.disabled=true;
+       try{
+        const result=await Auth.revokeRememberedDevice(device.id);
+        if(result.current){await Auth.logout();location.replace('../startsida/login/');return;}
+        await renderDevices();
+       }catch(error){deviceStatus.textContent=error.message;button.disabled=false;}
+      });
+      item.append(label,button);deviceList.append(item);
+     }
+    }catch(error){deviceStatus.textContent=error.message;}
+   };
+   document.getElementById('rememberedDeviceSection').hidden=false;
+   void renderDevices();
+  }
   const list=document.getElementById('accountTeams');
   const select=document.getElementById('accountTeamSelect');
   const permissions=document.getElementById('accountPermissions');

@@ -28,15 +28,15 @@ test('each protected page loads config once before the gate, including versioned
 });
 const good=()=>Response.json({user:{id:'synthetic'},memberships:[{team_id:'NSK Team 18',role:'owner'}],permissions:['read']});
 function fixture(token='synthetic-initial'){
- const requests=[],redirects=[],session=new Map(token?[['nsk_user_token',token]]:[]),style={};
+ const requests=[],redirects=[],events=[],session=new Map(token?[['nsk_user_token',token]]:[]),style={};
  const sessionStorage={getItem:k=>session.get(k)||null,setItem:(k,v)=>session.set(k,v),removeItem:k=>session.delete(k)};
  const window={APP_CONFIG:{AUTH_URL:'https://auth.example.invalid/'}};
- const sandbox={window,sessionStorage,localStorage:sessionStorage,URL,AbortSignal,document:{documentElement:{style},currentScript:{src:'https://nsk.test/login-gate.js'}},
+ const sandbox={window,sessionStorage,localStorage:sessionStorage,URL,AbortSignal,document:{readyState:'loading',addEventListener:event=>events.push(event),documentElement:{style},currentScript:{src:'https://nsk.test/login-gate.js'}},
   location:{pathname:'/matchvy/',search:'?x=1',replace:url=>redirects.push(url)},fetch:(url,opts)=>new Promise((resolve,reject)=>requests.push({url,opts,resolve,reject}))};
  vm.createContext(sandbox);
  const gate=()=>vm.runInContext(read('login-gate.js'),sandbox);
  const loadAuth=()=>{vm.runInContext(read('auth.js'),sandbox);return window.Auth;};
- return {requests,redirects,session,style,window,gate,loadAuth};
+ return {requests,redirects,events,session,style,window,gate,loadAuth};
 }
 
 test('overlapping gate and auth initialization make one server read, and a later check stays fresh',async()=>{
@@ -56,16 +56,21 @@ test('overlapping gate and auth initialization make one server read, and a later
  x.requests[1].resolve(good());await fresh;
 });
 
-for(const mode of ['denied','unavailable','invalid']){
+for(const mode of ['denied','unavailable','server-error','invalid']){
  test('shared check keeps the page hidden when session verification is '+mode,async()=>{
   const x=fixture();x.gate();const auth=x.loadAuth(),p=auth.init();
   if(mode==='denied')x.requests[0].resolve(Response.json({}, {status:401}));
   if(mode==='unavailable')x.requests[0].reject(Error('Offline'));
+  if(mode==='server-error')x.requests[0].resolve(Response.json({}, {status:503}));
   if(mode==='invalid')x.requests[0].resolve(Response.json({user:{id:'not-a-valid-response'}}));
   assert.equal(await p,null);
   await Promise.resolve();
   assert.equal(x.style.visibility,'hidden');
-  assert.match(x.redirects[0],/\/startsida\/login\/\?next=/);
+  if(mode==='unavailable'||mode==='server-error'){
+   assert.deepEqual(x.redirects,[]);
+   assert.deepEqual(x.events,['DOMContentLoaded']);
+   assert.equal(x.session.get('nsk_user_token'),'synthetic-initial');
+  }else assert.match(x.redirects[0],/\/startsida\/login\/\?next=/);
   assert.equal(x.requests.length,1);
  });
 }

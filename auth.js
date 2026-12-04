@@ -5,6 +5,40 @@
   const key = 'nsk_user_token';
   const teamKey = 'nsk_active_team';
   let identity = null;
+  const rememberedPath='/api/remember-session';
+  const logoutKey='nsk_remember_signed_out';
+  const inSupportedApp=()=>typeof location!=='undefined'&&location.origin==='https://nsk18.pages.dev';
+  const suppressRemembered=()=>{try{return localStorage.getItem(logoutKey)==='1';}catch{return false;}};
+  const setSuppressed=value=>{try{if(value)localStorage.setItem(logoutKey,'1');else localStorage.removeItem(logoutKey);}catch{}};
+  async function rememberRequest(action,sessionToken,extra={}){
+    const response=await fetch(rememberedPath,{
+      method:'POST',credentials:'same-origin',cache:'no-store',keepalive:action==='logout',
+      headers:{'Content-Type':'application/json',...(sessionToken?{Authorization:'Bearer '+sessionToken}:{})},
+      body:JSON.stringify({action,...extra}),
+      signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(6000):undefined
+    });
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw Object.assign(new Error(data.error||'Inloggning på enheten kunde inte kontrolleras.'),{status:response.status});
+    return data;
+  }
+  async function canRemember(){
+    if(!inSupportedApp())return false;
+    try{const response=await fetch(rememberedPath,{credentials:'omit',cache:'no-store'});
+      return response.ok&&(await response.json()).available===true;
+    }catch{return false;}
+  }
+  let authEpoch=0;
+  async function restoreRemembered(){
+    if(!inSupportedApp()||suppressRemembered())return null;
+    const epoch=authEpoch;
+    if(!await canRemember()||authEpoch!==epoch)return null;
+    try{
+      const data=await rememberRequest('restore');
+      if(epoch!==authEpoch||suppressRemembered()||!data.token)return null;
+      sessionStorage.setItem(key,data.token);
+      return data.token;
+    }catch{return null;}
+  }
   const token = () => sessionStorage.getItem(key);
   const clear = (redirect = true) => { window.NSKViewCache?.clear(); try { sessionStorage.removeItem('nsk_view_cache_v1'); sessionStorage.removeItem('nsk_shell_ui_v1'); } catch {} identity = null; sessionStorage.removeItem(key); sessionStorage.removeItem(teamKey); if(typeof CustomEvent==='function')window.dispatchEvent(new CustomEvent('nsk:session-changed')); if(redirect){window.NSKShellHost?.signedOut(); window.NSKAppShell?.signedOut();} };
   let pendingIdentity=null;
@@ -17,24 +51,32 @@
     promise.then(clearPending,clearPending);
     return promise;
   }
-  async function loadIdentity() {
-    const current=token();
-    if (!base || !current) { clear(); return null; }
+  async function loadIdentity(retryRemembered=true) {
+    let current=token();
+    if(!base)return null;
+    if(!current)current=await restoreRemembered();
+    if(!current)return null;
     try {
       const shared = window.NSKPendingPageIdentity?.(base,current);
-      let ok,data;
+      let ok,data,status;
       if(shared){
-        ({ok,data}=await shared);
+        ({ok,data,status}=await shared);
       }else{
         const response = await fetch(base + '/api/auth/me', {
           headers: { Authorization: 'Bearer ' + current }, cache: 'no-store', credentials: 'omit', signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined
         });
         if(token()!==current)return null;
-        ok=response.ok;
+        ok=response.ok;status=response.status;
         if(ok)data=await response.json();
       }
       if(token()!==current)return null;
-      if (!ok) { clear(); return null; }
+      if(!ok){
+        if(status===401){
+          clear(false);
+          if(retryRemembered&&inSupportedApp()&&await restoreRemembered())return loadIdentity(false);
+        }
+        return null;
+      }
       if (!data?.user || !Array.isArray(data.memberships) || !Array.isArray(data.permissions)) {
         clear(); return null;
       }
@@ -136,7 +178,7 @@
     if (!['POST', 'PATCH', 'DELETE'].includes(method)) throw new Error('Otillåten åtgärd');
     return stagingRosterRequest(method, rowId, payload);
   };
-  async function login(email, password) {
+  async function login(email, password, remember=false) {
     if (!base) throw new Error('Personlig inloggning är inte aktiverad ännu');
     let response;
     try { response = await fetch(base + '/api/auth/login', {
@@ -149,8 +191,17 @@
     }
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.token) throw new Error(data.error || 'Inloggningen misslyckades');
+    authEpoch++;
     clear();
     sessionStorage.setItem(key, data.token);
+    if(inSupportedApp()){
+      // Clear any previous remembered account on this browser unless requested.
+      setSuppressed(true);
+      if(remember&&await canRemember()){
+        try{await rememberRequest('enroll',data.token);setSuppressed(false);}
+        catch{ /* Keep the normal signed-in session available. */ }
+      }else if(await canRemember())await rememberRequest('logout').catch(()=>{});
+    }
     if(typeof CustomEvent==='function')window.dispatchEvent(new CustomEvent('nsk:session-changed'));
     const user = await init();
     if (!user) throw new Error('Kontot kunde inte verifieras');
@@ -158,6 +209,8 @@
   }
   async function logout() {
     const current = token();
+    authEpoch++;setSuppressed(true);
+    const deviceRevocation=inSupportedApp()?rememberRequest('logout').catch(()=>{}):null;
     let chatEndpoint=null;
     try{
       chatEndpoint=localStorage.getItem('nsk_chat_push_endpoint_v1');
@@ -182,10 +235,12 @@
       } catch { /* Local logout succeeds even if the server is unavailable. */ }
     }
     window.NSKShellHost?.signedOut(); window.NSKAppShell?.signedOut();
-    await revocation;
+    await Promise.all([revocation,deviceRevocation]);
   }
   window.Auth = Object.freeze({
-    init, login, logout, can, checkTeamFeature, stagingRosterList, stagingRosterWrite, activeTeam, selectTeam,
+    init, login, logout, can, checkTeamFeature, canRemember,
+    rememberedDevices:()=>rememberRequest('list',token()),
+    revokeRememberedDevice:id=>rememberRequest('revoke',token(),{id}), stagingRosterList, stagingRosterWrite, activeTeam, selectTeam,
     getSession: () => identity, getToken: token, getClient: () => null
   });
 })();
