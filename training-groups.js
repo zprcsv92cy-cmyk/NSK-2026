@@ -367,19 +367,20 @@
     }
     return {count:counts.size===1?[...counts.values()][0]:null,conflict:counts.size>1};
   }
-  function analyzeAttendanceInputs(pasted,detected){
+  function analyzeAttendanceInputs(pasted,detected,ocrCorrections){
     const passes=String(detected||'').split(/\n__OCR_PASS__\n/);
-    const matches=new Map(),ambiguous=new Set(),unmatched=new Set(),nonAttending=new Set();
+    const matches=new Map(),ambiguous=new Set(),unmatched=new Set(),nonAttending=new Set(),issues=[];
     for(const [text,manual] of [[pasted,true],...passes.map(pass=>[pass,false])]){
-      for(const person of importCandidates(text,undefined,{manual,
-        onAmbiguous:name=>ambiguous.add(name),onUnmatched:name=>unmatched.add(name),
-        onNonAttending:name=>nonAttending.add(name)})){
+      for(const person of importCandidates(text,undefined,{manual,ocrCorrections,
+        onAmbiguous:(name,line,candidates)=>{ambiguous.add(name);issues.push({kind:'ambiguous',name,line,manual,candidates});},
+        onUnmatched:(name,line)=>{unmatched.add(name);issues.push({kind:'unmatched',name,line,manual});},
+        onNonAttending:(name,line)=>{nonAttending.add(name);issues.push({kind:'nonAttending',name,line,manual});}})){
         const key=person.kind+':'+person.id;
         if(!matches.has(key)||person.exact)matches.set(key,person);
       }
     }
     return {matches:[...matches.values()],ambiguous:[...ambiguous],unmatched:[...unmatched],
-      nonAttending:[...nonAttending],...attendanceSourceCount([pasted,...passes])};
+      nonAttending:[...nonAttending],issues,...attendanceSourceCount([pasted,...passes])};
   }
   const nonAttendingHeading=/^(?:kommer inte|kommer ej|kan ej|kallade?|ej svarat)(?: |$)/;
   function inlineNonAttendingName(line){
@@ -396,7 +397,7 @@
     const trailing=normalized(name).match(/^(.+\S) (?:kan ej|kan inte|kommer inte|kommer ej|ej svarat|kallade?|avbojt)$/);
     return trailing&&trailing[1].split(' ').length>=2?trailing[1]:'';
   }
-  function importCandidates(text, importRoster, {manual=false,onAmbiguous,onUnmatched,onNonAttending}={}){
+  function importCandidates(text, importRoster, {manual=false,ocrCorrections,onAmbiguous,onUnmatched,onNonAttending}={}){
     const leaderRoster=typeof leaders==='undefined'?[]:leaders;
     const coachNames=new Set([...coaches,...equipment].map(p=>exactImportName(p.full_name)));
     const roster=importRoster||[
@@ -434,11 +435,11 @@
     // in comments, other response tabs, or invitations as confirmed attendees.
     for(const line of relevant){
       const name=normalizeImportLine(line),cleaned=normalized(name);
-      if(!cleaned||cleaned.length<3){if(plainNames&&name)onUnmatched?.(name);continue;}
+      if(!cleaned||cleaned.length<3){if(plainNames&&name)onUnmatched?.(name,line);continue;}
       if(nonAttendingHeading.test(cleaned))break;
       if(skip.test(cleaned))continue;
       const declined=inlineNonAttendingName(line);
-      if(declined){onNonAttending?.(declined);continue;}
+      if(declined){onNonAttending?.(declined,line);continue;}
       let matches=roster.map(person=>{
         const full=normalized(person.full_name);
         const parts=full.split(' ');
@@ -463,13 +464,19 @@
         const exact=matches.filter(person=>person.exact&&exactImportName(person.full_name)===exactImportName(name));
         if(exact.length)matches=exact;
       }
-      const uniqueIds=new Set(matches.map(p=>p.kind+':'+p.id));
+      let uniqueIds=new Set(matches.map(p=>p.kind+':'+p.id));
+      // A chosen person may resolve only this exact ambiguous OCR row.
+      // Status labels, source counts and all other rows are still checked.
+      if(!manual&&uniqueIds.size>1&&ocrCorrections?.has(line)){
+        const corrected=matches.find(person=>person.kind+':'+person.id===ocrCorrections.get(line));
+        if(corrected){matches=[corrected];uniqueIds=new Set([ocrCorrections.get(line)]);}
+      }
       if(uniqueIds.size===1){
         const person=matches[0],key=person.kind+':'+person.id;
         const previous=found.get(key);
         if(!previous||person.exact)found.set(key,person);
-      }else if(uniqueIds.size>1)onAmbiguous?.(name);
-      else if(plainNames)onUnmatched?.(name);
+      }else if(uniqueIds.size>1)onAmbiguous?.(name,line,matches);
+      else if(plainNames)onUnmatched?.(name,line);
     }
     return [...found.values()];
   }
@@ -649,10 +656,15 @@
       $('trainingImportImages').value='';
     }
     let readSequence=0;
+    let imageDraft=null;
+    const issuesPanel=$('trainingImportIssues');
+    const statusNode=$('trainingImportStatus');
     function resetImport(){
       readSequence++;
       $('trainingImportApply').disabled=true;
-      $('trainingImportStatus').textContent='';
+      statusNode.textContent='';
+      issuesPanel?.replaceChildren();
+      imageDraft=null;
       importMatches=[];
       importSourceCount=null;
       importDate='';
@@ -694,45 +706,134 @@
         $('trainingImportStatus').textContent=imageError;
         return;
       }
-      const result=analyzeAttendanceInputs(pasted,detected);
-      if(result.nonAttending.length){
-        // A contradictory response is never overridden by another OCR pass or
-        // a duplicate positive row. Keep the saved training unchanged.
-        $('trainingImportStatus').textContent='Importen stoppades. De här raderna visar nej, ej svarat eller kallad: '+result.nonAttending.join(', ')+'. Ta bort dem ur Kommer-listan och försök igen.';
-        return;
+      if(fromImage)imageDraft={detected,cropped,corrections:new Map()};
+      reviewImport(pasted,date,imageDraft);
+    });
+
+    function reviewImport(pasted,date,draft){
+      importMatches=[];
+      importSourceCount=null;
+      updateImportButton([]);
+      issuesPanel?.replaceChildren();
+      const fromImage=Boolean(draft);
+      const result=analyzeAttendanceInputs(pasted,draft?.detected,draft?.corrections);
+      if(draft&&!draft.originalIssues)draft.originalIssues=result.issues;
+      const matchedPlayers=result.matches.filter(p=>p.kind==='player').length;
+      const matchedStaff=result.matches.length-matchedPlayers;
+      const ignoredLeaders=result.matches.filter(p=>p.kind==='leader').length;
+      const matchedSummary='Matchade i NSK: '+matchedPlayers+' spelare och '+matchedStaff+' ledare/funktionärer.';
+      const countsDiffer=result.count&&(matchedPlayers!==result.count.players||matchedStaff!==result.count.staff);
+      const countWarning=result.conflict?' Svenskalags antal kunde inte läsas entydigt.':
+        result.count?' Kommer enligt Svenskalag: '+result.count.players+' spelare och '+result.count.staff+' ledare/funktionärer.':
+        ' Antalet anmälda kunde inte avläsas.';
+      const leaderNote=ignoredLeaders?' '+ignoredLeaders+' lagledare säkert identifierade, tas inte med i träningsplaneringen.':'';
+      const confirmedSummary=matchedSummary+(result.count?'':countWarning)+leaderNote+
+        (result.matches.some(p=>p.kind!=='leader')?' Kontrollera namnen och tryck Importera. Tidigare närvaro är inte ändrad.':
+          result.matches.length?' Inga deltagare att lägga till i träningsplaneringen.':' Inga namn matchade. Kontrollera bilden eller ange ett namn per rad.');
+      const blocked=Boolean(result.issues.length)||result.conflict||countsDiffer||(fromImage&&!result.count&&!draft.cropped);
+      if(blocked||draft?.corrections.size){
+        const labels={
+          nonAttending:'Markerad som nej, ej svarat eller kallad',
+          ambiguous:'Flera möjliga personer i truppen',
+          unmatched:'Hittades inte i truppen'
+        };
+        const hint=result.conflict||(fromImage&&result.nonAttending.length)||(fromImage&&!result.count&&!draft.cropped)
+          ?' Ta en ny bild där hela Kommer-listan syns.'
+          :result.issues.some(issue=>issue.manual)?' Rätta de markerade raderna och tryck Läs in igen.'
+          :result.issues.length?' Kontrollera namnen i Svenskalag innan du väljer person.'
+          :' Kontrollera att hela Kommer-listan finns med.';
+        if(blocked)statusNode.textContent='Importen stoppades. '+matchedSummary+countWarning+hint;
+        // Exact duplicates across OCR passes need only one decision.
+        const seen=new Set(),choices=[];
+        const ul=document.createElement('ul');
+        for(const issue of draft?.originalIssues??result.issues){
+          const key=issue.kind+'\n'+issue.line;
+          if(seen.has(key))continue;
+          seen.add(key);
+          const li=document.createElement('li');
+          const label=document.createElement('span');
+          label.textContent=issue.name+' · '+labels[issue.kind];
+          li.append(label);
+          if(issue.manual){
+            const button=document.createElement('button');
+            button.type='button';
+            button.textContent='Gå till raden';
+            button.setAttribute('aria-label','Gå till raden för '+issue.name);
+            button.addEventListener('click',()=>{
+              const textarea=$('trainingImportText');
+              let start=0;
+              for(const line of textarea.value.split('\n')){
+                if(line.trim()===issue.line){
+                  textarea.focus();
+                  textarea.setSelectionRange(start,start+line.length);
+                  return;
+                }
+                start+=line.length+1;
+              }
+            });
+            li.append(button);
+          }else if(!result.conflict&&!result.nonAttending.length&&result.count&&
+              issue.kind==='ambiguous'&&issuesPanel){
+            const select=document.createElement('select');
+            select.setAttribute('aria-label','Välj rätt person för '+issue.name);
+            select.append(new Option('Välj rätt person',''));
+            for(const person of issue.candidates){
+              const value=person.kind+':'+person.id;
+              if([...select.options].some(option=>option.value===value))continue;
+              const roles={player:'Spelare',coach:'Tränare',equipment:'Materialförvaltare',leader:'Lagledare'};
+              select.append(new Option(person.full_name+' · '+roles[person.kind],value));
+            }
+            if(new Set([...select.options].slice(1).map(option=>option.text)).size===select.options.length-1){
+              select.value=draft.corrections.get(issue.line)||'';
+              li.append(select);
+              choices.push([issue.line,select]);
+            }
+          }
+          ul.append(li);
+        }
+        if(ul.children.length)issuesPanel?.append(ul);
+        if(!choices.length&&fromImage)imageDraft=null;
+        if(choices.length){
+          const button=document.createElement('button');
+          button.type='button';
+          button.textContent='Kontrollera igen';
+          button.disabled=true;
+          for(const [,select] of choices)select.addEventListener('change',()=>{
+            button.disabled=!choices.some(([line,choice])=>choice.value!==(draft.corrections.get(line)||''));
+            if(!blocked&&button.disabled){
+              importMatches=result.matches;
+              updateImportButton(importMatches);
+              statusNode.textContent=confirmedSummary;
+            }else if(!blocked){
+              importMatches=[];
+              updateImportButton([]);
+              statusNode.textContent='Valet har ändrats. Tryck Kontrollera igen innan du importerar.';
+            }
+          });
+          button.addEventListener('click',()=>{
+            if(draft!==imageDraft||date!==loadedDate||date!==$('trainingDate').value)return;
+            if(team!==Auth.activeTeam()){resetImport();statusNode.textContent='Laget har ändrats. Ladda om träningsplaneringen innan du importerar.';return;}
+            if(button.disabled)return;
+            for(const [line,select] of choices){
+              if(select.value)draft.corrections.set(line,select.value);
+              else draft.corrections.delete(line);
+            }
+            reviewImport('',date,draft);
+            const apply=$('trainingImportApply');
+            (apply.disabled?issuesPanel.querySelector('select'):apply)?.focus({preventScroll:true});
+          });
+          issuesPanel?.append(button);
+        }
+        if(blocked)return;
       }
-      if(result.ambiguous.length){
-        $('trainingImportStatus').textContent='Importen stoppades. De här namnen passar flera i truppen: '+result.ambiguous.join(', ')+'. Skriv fullständiga namn eller markera närvaron manuellt.';
-        return;
-      }
-      if(result.unmatched.length){
-        $('trainingImportStatus').textContent='Importen stoppades. Hittade inte i truppen: '+result.unmatched.join(', ')+'. Kontrollera stavningen eller markera närvaron manuellt.';
-        return;
-      }
-      if(result.conflict){
-        $('trainingImportStatus').textContent='Importen stoppades. Svenskalags antal kunde inte läsas entydigt. Ta en ny bild där hela Kommer-listan syns.';
-        return;
-      }
+      importDate=date;
+      importCropped=Boolean(draft?.cropped);
       importMatches=result.matches;
       importSourceCount=result.count;
-      const matchedPlayers=importMatches.filter(p=>p.kind==='player').length;
-      const matchedStaff=importMatches.length-matchedPlayers;
-      const ignoredLeaders=importMatches.filter(p=>p.kind==='leader').length;
-      const matchedSummary='Matchade i NSK: '+matchedPlayers+' spelare och '+matchedStaff+' ledare/funktionärer.';
-      const countsDiffer=importSourceCount&&(matchedPlayers!==importSourceCount.players||matchedStaff!==importSourceCount.staff);
-      const countWarning=!importSourceCount?' Antalet anmälda kunde inte avläsas.':
-        countsDiffer?' Svenskalag anger '+importSourceCount.players+' spelare och '+importSourceCount.staff+' ledare/funktionärer.':'';
-      const leaderNote=ignoredLeaders?' '+ignoredLeaders+' lagledare säkert identifierade, tas inte med i träningsplaneringen.':'';
-      if(countsDiffer||(fromImage&&!importSourceCount&&!cropped)){
-        importMatches=[];
-        $('trainingImportStatus').textContent=matchedSummary+countWarning+' Importen stoppades. Kontrollera att hela Kommer-listan finns med.';
-        return;
-      }
+      if(fromImage&&!draft.corrections.size)imageDraft=null;
       updateImportButton(importMatches);
-      $('trainingImportStatus').textContent=matchedSummary+countWarning+leaderNote+
-        (importMatches.some(p=>p.kind!=='leader')?' Kontrollera namnen och tryck Importera. Tidigare närvaro är inte ändrad.':
-          importMatches.length?' Inga deltagare att lägga till i träningsplaneringen.':' Inga namn matchade. Kontrollera bilden eller ange ett namn per rad.');
-    });
+      statusNode.textContent=confirmedSummary;
+    }
     $('trainingHall').addEventListener('change',()=>{
       trainingHall=$('trainingHall').value;
       persist();
