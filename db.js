@@ -306,11 +306,21 @@ window.DB = (() => {
     const owned=new Map(pools.filter(p=>!p.deleting&&(!selectionDate||(!p.removed&&!p.removedPermanent&&p.pool_date&&p.pool_date<=selectionDate))).map(p=>[Number(p.id),p]));
     const result=new Map(players.map(p=>[Number(p.id),{id:Number(p.id),name:p.full_name,goalie_matches:0,player_matches:0}]));
     const key=r=>`${first(r.Poolspel)}:${num(r.Lagnummer,1)}:${num(r.Matchnummer,1)}`;
-    const played=new Map();
-    for(const r of shifts){if(!r.Genomfört||!owned.has(first(r.Poolspel)))continue;const k=key(r);if(!played.has(k))played.set(k,new Set());for(const id of linked(r['Spelare på plan']))played.get(k).add(Number(id));}
+    const played=new Map(),poolsWithShifts=new Set();
+    for(const r of shifts){
+      const poolId=first(r.Poolspel);if(!owned.has(poolId))continue;
+      poolsWithShifts.add(poolId);
+      if(!r.Genomfört)continue;
+      const k=key(r);if(!played.has(k))played.set(k,new Set());
+      for(const id of linked(r['Spelare på plan']))played.get(k).add(Number(id));
+    }
     const counted=new Set();
     for(const r of [...configs].sort((a,b)=>a.id-b.id)){
-      const pool=owned.get(first(r.Poolspel)),k=key(r);if(!pool||counted.has(k)||(pool.active&&!played.has(k)))continue;counted.add(k);
+      const poolId=first(r.Poolspel),pool=owned.get(poolId),k=key(r);
+      // Closing a tracked pool never turns its planned matches into played ones.
+      // Keep the existing fallback for historical closed pools with no shift data.
+      if(!pool||counted.has(k)||((pool.active||poolsWithShifts.has(poolId))&&!played.has(k)))continue;
+      counted.add(k);
       const goalie=Number(first(r.Målvakt));
       function record(player,role){
         if(!result.has(player))return;

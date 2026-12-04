@@ -37,6 +37,8 @@ jobs:
         run: NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node scripts/match-pool-close-dom-check.mjs
       - name: Check grouped menu and live-match shortcut
         run: NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node --test scripts/menu-directory-dom-check.mjs
+      - name: Verify the full two-phone pool lifecycle and player statistics
+        run: NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node --test scripts/two-mobile-pool-lifecycle-dom-check.mjs
       - name: Verify shift check and uncheck through UI, client and production lock
         run: NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node scripts/shift-uncheck-dom-check.mjs
       - name: Verify calendar grouping and removal during a match API outage
