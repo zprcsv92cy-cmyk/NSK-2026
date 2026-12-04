@@ -198,9 +198,14 @@ function attendanceUi({save,ocr=[]}={}){
  const importStart=js.indexOf('  // Import is explicitly reviewed');
  const importEnd=js.indexOf('  window.NSKAttendanceImport=',importStart);
  const nodes=new Map(),writes=[],confirmations=[];
+ const element=()=>({value:'',files:[],disabled:false,textContent:'',events:new Map(),children:[],
+  append(...children){this.children.push(...children);},
+  replaceChildren(...children){this.children=[...children];},
+  setAttribute(){},
+  addEventListener(event,cb){this.events.set(event,[...(this.events.get(event)||[]),cb]);}});
  const node=id=>{
-  if(!nodes.has(id))nodes.set(id,{value:'',files:[],disabled:false,textContent:'',events:new Map(),
-   addEventListener(event,cb){this.events.set(event,[...(this.events.get(event)||[]),cb]);}});
+  if(!nodes.has(id))nodes.set(id,element());
+
   return nodes.get(id);
  };
  node('trainingDate').value='2026-12-07';
@@ -210,7 +215,7 @@ function attendanceUi({save,ocr=[]}={}){
   equipment:[{id:'m-7',coach_id:7,full_name:'Sam Ek'},{id:'m-9',full_name:'Kim Lund'}],
   leaders:[{id:'l-1',full_name:'Robin Alm'}],
   loadedDate:'2026-12-07',team:'NSK Test',Auth:{activeTeam:()=>context.teamNow},
-  teamNow:'NSK Test',$:node,window:{confirm:text=>{confirmations.push(text);return true;}},
+  teamNow:'NSK Test',$:node,document:{createElement:element},window:{confirm:text=>{confirmations.push(text);return true;}},
   captureTraining:()=>({selected:[...context.selected],selectedCoaches:[
    ...context.selectedCoaches,...[...context.selectedEquipment].map(id=>'equipment:'+id)]}),
   persist:()=>{const snapshot=context.captureTraining();writes.push(snapshot);return Promise.resolve(save?save(snapshot):snapshot);}
@@ -237,11 +242,12 @@ test('complete pasted Kommer list saves all three roles, counts a dual role once
 
 test('pasting an unknown name or incomplete counted list cannot overwrite saved attendance',async()=>{
  const ui=attendanceUi();
- for(const [text,reason] of [['Ada Holm\nTova Vik',/Hittade inte i truppen: Tova Vik/],
+ for(const [text,reason] of [['Ada Holm\nTova Vik',/Importen stoppades/],
   ['Anmälda\nKommer 2+0\nAda Holm',/Importen stoppades/]]){
   ui.node('trainingImportText').value=text;
   await ui.fire('trainingImportRead');
   assert.match(ui.node('trainingImportStatus').textContent,reason);
+  if(text.includes('Tova Vik'))assert.match(ui.node('trainingImportIssues').children[0].children[0].children[0].textContent,/Tova Vik · Hittades inte i truppen/);
   assert.equal(ui.node('trainingImportApply').disabled,true);
   await ui.fire('trainingImportApply');
  }

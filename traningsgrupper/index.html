@@ -48,7 +48,11 @@ document.write('<script src="../training-groups.js?v='+window.NSK_VERSION+'"><\/
 .training-page .training-controls.training-color-controls{grid-template-columns:minmax(0,12rem)}
 @media (max-width:380px){.training-page .training-actions.training-color-actions{display:grid;grid-template-columns:minmax(0,1fr)}.training-page .training-color-actions button{width:100%;overflow-wrap:normal;word-break:normal}}
 .training-group-counts{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:12px 0 0;padding:9px 10px;border:1px solid var(--arena-border,var(--line));border-radius:9px;background:#152337;color:#e3edfa;font-size:.88rem}
-.training-group-counts:empty{display:none}
+.training-group-counts:empty,.training-import-issues:empty{display:none}
+.training-import-issues ul{list-style:none;padding:0;margin:0 0 8px;display:grid;gap:8px}
+.training-import-issues li{display:grid;gap:6px;padding:10px;border:1px solid var(--arena-border,var(--line));border-radius:8px;overflow-wrap:anywhere}
+.training-import-issues select,.training-import-issues button{box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;font-size:16px}
+.training-import-issues li button{justify-self:start}
 .training-group-count-label{flex-basis:100%;font-weight:700}
 .training-group-count-chip{display:inline-flex;padding:3px 7px;border-radius:6px;background:#263a53;color:#f2f7ff;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media print{.training-group-counts{display:none!important}}
@@ -79,7 +83,7 @@ document.write('<script src="../training-groups.js?v='+window.NSK_VERSION+'"><\/
 </section>
 <details class="card training-attendance" id="trainingAttendance" open>
   <summary><span class="nsk-step" aria-hidden="true">1</span> Närvaro</summary>
-  <details class="training-import no-print"><summary>Importera från SvenskaLag</summary><div class="training-import-body"><label class="training-file-label" for="trainingImportImages">Välj skärmbild</label><input id="trainingImportImages" type="file" accept="image/*" aria-label="Välj skärmbild"><label for="trainingImportText">Klistra in namn</label><textarea id="trainingImportText" rows="4" placeholder="Ett namn per rad"></textarea><div class="training-actions"><button type="button" id="trainingImportRead">Läs in</button><button type="button" id="trainingImportApply" disabled>Importera</button></div><p id="trainingImportStatus" class="nsk-import-receipt" role="status" aria-live="polite"></p></div></details>
+  <details class="training-import no-print"><summary>Importera från SvenskaLag</summary><div class="training-import-body"><label class="training-file-label" for="trainingImportImages">Välj skärmbild</label><input id="trainingImportImages" type="file" accept="image/*" aria-label="Välj skärmbild"><label for="trainingImportText">Klistra in namn</label><textarea id="trainingImportText" rows="4" placeholder="Ett namn per rad"></textarea><div class="training-actions"><button type="button" id="trainingImportRead">Läs in</button><button type="button" id="trainingImportApply" disabled>Importera</button></div><p id="trainingImportStatus" class="nsk-import-receipt" role="status" aria-live="polite"></p><div id="trainingImportIssues" class="training-import-issues"></div></div></details>
   <h2>Spelare</h2><p class="training-count" id="trainingCount">0 anmälda</p>
   <div class="training-roster" id="trainingRoster"></div>
   <h2>Tränare</h2><p class="training-count" id="trainingCoachCount">0 tränare</p>
