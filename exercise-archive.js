@@ -261,6 +261,36 @@
   }
   const pageSize=12;
   let sourceScope='',drawingsOnly=false,academyLimit=pageSize,fileFilterVersion=0,academyMatches=[];
+  function renderTemplates(show){
+    const api=window.NSKDrillTemplates,section=$('drillTemplateSection');
+    if(!api||!section)return 0;
+    section.hidden=!show;
+    if(!show)return 0;
+    const params=new URLSearchParams({niva:$('drillAge').value,grupp:$('drillPlayers').value,isyta:$('drillIce').value});
+    const filters=api.filters(params);
+    const root=$('drillTemplateList'),open=new Set([...root.children].filter(card=>card.open).map(card=>card.dataset.drill));
+    const entries=api.entries.filter(e=>api.matches(e,filters)&&match({...e,age:'U9-U12'}));
+    $('drillTemplateStatus').textContent=entries.length
+      ?entries.length+' '+(entries.length===1?'mall':'mallar')+' · Antalet gäller en övningsgrupp.'
+      :'Inga redigerbara mallar passar valen. Övriga övningar visas nedan.';
+    root.replaceChildren(...entries.map(entry=>{
+      const card=text('details','','drill-card');card.dataset.drill=entry.id;card.open=open.has(entry.id);
+      const summary=text('summary',''),body=text('span','');
+      body.append(text('strong',entry.title),text('small',entry.style+' · '+entry.minutes+' min'),
+        text('small',entry.min+'–'+entry.max+' spelare · '+api.iceLabel(entry.ice)),
+        text('small','','drill-expand archive-status'));
+      summary.append(api.diagram(entry),body);card.append(summary);
+      for(const info of [entry.description,'Material: '+entry.equipment,'Tränartips: '+entry.coaching,'Variation: '+entry.variation])card.append(text('p',info));
+      const q=api.query(filters);
+      q.set('mall',entry.id);
+      const links=text('div','','archive-actions'),edit=text('a','Redigera kopia','nsk-action nsk-action--primary');
+      edit.href='../ritverktyg/?'+q;
+      q.set('visa','ispass');
+      const use=text('a','Till Bygg ispass','nsk-action nsk-action--neutral');use.href='?'+q;
+      links.append(edit,use);card.append(links);return card;
+    }));
+    return entries.length;
+  }
   function renderAcademyMore(){
     const root=$('exerciseAcademyList'),last=root.children.length;
     for(const entry of academyMatches.slice(last,academyLimit))root.append(makeAcademyCard(entry));
@@ -272,6 +302,7 @@
     const showAcademy=sourceScope===''||sourceScope==='academy';
     const showNsk=sourceScope===''||sourceScope==='nsk';
     const showFiles=sourceScope===''||sourceScope==='files';
+    const templateCount=renderTemplates(showNsk);
     academyMatches=showAcademy?fullAcademyItems.filter(match):[];
     const nskMatches=showNsk?items.map((entry,index)=>[entry,index]).filter(([entry])=>match(entry)):[];
     const filterCount=Number(Boolean($('exerciseAge').value))+Number(Boolean($('exerciseCategory').value));
@@ -291,7 +322,7 @@
     }
     if(version!==fileFilterVersion)return;
     const fileMatches=files.filter(entry=>(!drawingsOnly||window.NSKRinkArchive?.isDrawing(entry))&&match(entry));
-    const total=academyMatches.length+nskMatches.length+fileMatches.length;
+    const total=academyMatches.length+nskMatches.length+fileMatches.length+templateCount;
     const focused=document.activeElement,hadFocus=container.contains(focused);
     container.replaceChildren(...fileMatches.map(entry=>makeCard(entry,true)));
     if(showFiles&&unavailable)container.append(text('p','Filarkivet kunde inte öppnas.','archive-status'));
@@ -354,10 +385,11 @@
       renderAcademyMore()?.querySelector('a')?.focus({preventScroll:true});
     });
     $('exerciseSearch').addEventListener('input',applyFilters);
+    for(const id of ['drillAge','drillPlayers','drillIce'])$(id)?.addEventListener('input',()=>{void applyFilters();});
     $('exerciseCategory').addEventListener('change',applyFilters);
     $('exerciseAge').addEventListener('change',applyFilters);
     $('exerciseResetFilters').addEventListener('click',()=>{
-      $('exerciseAge').value='';$('exerciseCategory').value='';void applyFilters();
+      $('exerciseAge').value='';$('exerciseCategory').value='';for(const id of ['drillAge','drillPlayers','drillIce'])if($(id))$(id).value='';void applyFilters();
     });
     $('exerciseUpload').addEventListener('submit',async event=>{
       event.preventDefault();const file=$('exerciseFile').files[0];
@@ -375,6 +407,10 @@
     });
     document.addEventListener('nsk:page-show',()=>{void render();});
     const query=new URLSearchParams(location.search);
+    const templateFilters=window.NSKDrillTemplates?.filters(query);
+    if(templateFilters){
+      $('drillAge').value=templateFilters.age;$('drillPlayers').value=templateFilters.players||'';$('drillIce').value=templateFilters.ice;
+    }
     if(query.has('sok'))$('exerciseSearch').value=query.get('sok').slice(0,100);
     if(query.get('visa')==='ritningar'){
       drawingsOnly=true;void selectScope('files');

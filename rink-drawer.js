@@ -6,8 +6,8 @@
  const types=['goal','player','goalie','puck','cone','tire','divider','divider-yellow','divider-blue','skate','pass','shot','curve'];
  const names={goal:'Mål',player:'Spelare',goalie:'Målvakt',puck:'Puck',cone:'Kon',tire:'Däck',divider:'Avdelare','divider-yellow':'Gul rinkavdelare','divider-blue':'Blå rinkavdelare',skate:'Åkväg',pass:'Passning',shot:'Skott',curve:'Böjd åkväg'};
  const DRAFT='nsk_rink_draft_v2',SAVED='nsk_rink_drawing_v1';
- let archiveId=null,archiveOriginal=null;
- const draftKey=()=>archiveId?DRAFT+':'+archiveId:DRAFT;
+ let archiveId=null,archiveOriginal=null,drillTemplate=null;
+ const draftKey=()=>drillTemplate?DRAFT+':mall:'+drillTemplate.id:archiveId?DRAFT+':'+archiveId:DRAFT;
  let marks=[],history=[],future=[],tool='move',drag=null,selectedId=null,draftTimer=0,draftDirty=false,numberEditId=null;
  let tidyPreview=null;
  let textPreview=null;
@@ -744,7 +744,7 @@
   for(const check of document.querySelectorAll('[data-rink-category]'))check.checked=categories.includes(check.value);
   $('rinkSettingsSummary').textContent=$('rinkTitle').value.trim()||'Övningens uppgifter';render();
  }
- function restore(){const draft=readStored(draftKey()),saved=draft||(archiveId?archiveOriginal:readStored(SAVED));if(saved){applyRecord(saved);$('rinkDraftStatus').textContent=draft?'Utkast återställt från denna enhet.':'Sparad övning öppnad.';}else{marks=defaultGoals();render();}}
+ function restore(){const draft=readStored(draftKey()),saved=draft||((archiveId||drillTemplate)?archiveOriginal:readStored(SAVED));if(saved){applyRecord(saved);$('rinkDraftStatus').textContent=draft?'Utkast återställt från denna enhet.':'Sparad övning öppnad.';}else{marks=defaultGoals();render();}}
  async function restoreFromArchive(id){
   const archive=window.NSKRinkArchive;
   const context=$('rinkArchiveContext'),wrap=document.querySelector('.draw-wrap');
@@ -760,6 +760,30 @@
    context.textContent='Redigerar en kopia. Originalet ligger kvar i arkivet.';
   }catch(error){context.textContent='Ritningen gick inte att öppna här. Ditt vanliga utkast visas.';}
   finally{wrap.inert=false;restore();}
+ }
+ function openDrillTemplate(entry,params){
+  drillTemplate=entry;
+  const catalog=window.NSKDrillTemplates;
+  archiveOriginal=catalog.snapshot(entry);
+  $('rinkSave').textContent='Spara som kopia';
+  $('rinkLoad').textContent='Återställ mallen';
+  $('rinkArchiveContext').hidden=false;
+  $('rinkArchiveContext').textContent='Redigerar en kopia av '+entry.title+'. Mallen ändras inte.';
+  const q=catalog.query(catalog.filters(params));
+  $('rinkDrillBack').href='../ovningsarkiv/?'+q;
+  $('rinkDrillActions').hidden=false;
+  restore();
+  if(entry.ice==='quarter'){zoom=2;viewX=12;viewY=30;viewport();}
+  $('rinkDrillAdd').onclick=async()=>{
+   const button=$('rinkDrillAdd');button.disabled=true;
+   try{
+    const id=await saveDrawing();
+    if(!id)return;
+    const next=new URLSearchParams(q);next.set('visa','ispass');next.set('mall',entry.id);next.set('ritning',id);
+    const link=document.createElement('a');link.href='../ovningsarkiv/?'+next;link.hidden=true;
+    document.body.append(link);link.click();link.remove();
+   }finally{button.disabled=false;}
+  };
  }
  function showTextFeedback(message=''){
   const feedback=$('rinkTextFeedback');
@@ -938,18 +962,21 @@
  }
  function showDrawingSettings(){if(fullscreenOn)setRinkFullscreen(false);closeMenus();$('rinkSettings').hidden=false;$('rinkSettings').open=true;}
  async function saveDrawing(){
+  if($('rinkSave').disabled)return;
   if(!marks.length){announce('Rita först symboler och rörelser på rinken.');return;}
   const title=$('rinkTitle').value.trim(),category=selectedCategories().join(', ');
   if(!title||!category){showDrawingSettings();announce(!title?'Ge övningen ett namn innan du sparar.':'Välj kategori innan du sparar.');(!title?$('rinkTitle'):(document.querySelectorAll('[data-rink-category]')[0]||$('rinkCategory'))).focus();return;}
   const button=$('rinkSave');button.disabled=true;closeMenus();
   try{
-   const saved={...record(),title:archiveId&&title===archiveOriginal?.title?title.slice(0,92)+' – kopia':title};
-   if(!archiveId)localStorage.setItem(SAVED,JSON.stringify(saved));
+   const saved={...record(),title:(archiveId||drillTemplate)&&title===archiveOriginal?.title?title.slice(0,92)+' – kopia':title};
+   if(!archiveId&&!drillTemplate)localStorage.setItem(SAVED,JSON.stringify(saved));
    flushDraft();
    const blob=new Blob([new XMLSerializer().serializeToString(cleanSvg())],{type:'image/svg+xml'});
    const drawing=window.NSKRinkArchive?.copy({version:1,marks:saved.marks});
-   await archiveDrawing({id:uuid(),origin:'rink-drawer',title:saved.title,description:saved.description,category:saved.category,categories:saved.categories,filename:'hockeyovning.svg',blob,created:Date.now(),...(drawing?{drawing}:{})});
-   announce(archiveId?'Kopian sparades i Övningsarkivet. Originalet är oförändrat.':'Sparad i Övningsarkivet på denna enhet.');
+   const id=uuid();
+   await archiveDrawing({id,...(drillTemplate?{templateId:drillTemplate.id}:{}),origin:'rink-drawer',title:saved.title,description:saved.description,category:saved.category,categories:saved.categories,filename:'hockeyovning.svg',blob,created:Date.now(),...(drawing?{drawing}:{})});
+   announce(archiveId||drillTemplate?'Kopian sparades i Övningsarkivet. Originalet är oförändrat.':'Sparad i Övningsarkivet på denna enhet.');
+   return id;
   }catch(error){announce('Kunde inte spara i Övningsarkivet: '+(error.message||'okänt fel'));}
   finally{button.disabled=false;}
  }
@@ -1011,7 +1038,7 @@
    showDrawingSettings();$('rinkTextPanel').open=true;setAssistantMode($('rinkEditPanel').hidden?'create':'edit');
   };
   $('rinkCloseSettings').onclick=()=>{stopDictation();$('rinkSettings').hidden=true;$('rinkSettings').open=false;$('rinkStage').scrollIntoView?.({block:'start',behavior:'instant'});};
-  $('rinkLoad').onclick=()=>{const saved=archiveId?archiveOriginal:readStored(SAVED);if(!saved){announce('Ingen sparad övning finns på denna enhet.');return;}if(marks.length&&JSON.stringify(record())!==JSON.stringify(saved)&&!confirm(archiveId?'Återställ kopian till originalets skick?':'Ersätt utkastet med senaste sparade övningen?'))return;applyRecord(saved);saveDraft();closeMenus();announce(archiveId?'Kopian har återställts från originalet.':'Senaste sparade övningen öppnad.');};
+  $('rinkLoad').onclick=()=>{const saved=archiveId||drillTemplate?archiveOriginal:readStored(SAVED);if(!saved){announce('Ingen sparad övning finns på denna enhet.');return;}if(marks.length&&JSON.stringify(record())!==JSON.stringify(saved)&&!confirm(archiveId?'Återställ kopian till originalets skick?':'Ersätt utkastet med senaste sparade övningen?'))return;applyRecord(saved);saveDraft();closeMenus();announce(archiveId?'Kopian har återställts från originalet.':'Senaste sparade övningen öppnad.');};
   $('rinkExport').onclick=exportImage;$('rinkFromText').onclick=drawFromText;
   $('rinkTextApply').onclick=applyTextPreview;$('rinkTextCancel').onclick=cancelTextPreview;
   $('rinkCreateMode').onclick=()=>setAssistantMode('create');
@@ -1047,7 +1074,8 @@
   const closePreviews=()=>{if(tidyPreview)cancelTidyPreview();if(textPreview){clearTextPreview();render();}};
   window.addEventListener('beforeprint',closePreviews);
   const saveOnLeave=()=>{stopDictation();closePreviews();if(drag?.changed)draftDirty=true;resetTouchGesture();flushDraft();};window.addEventListener('pagehide',saveOnLeave);window.addEventListener('nsk:page-hide',saveOnLeave);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveOnLeave();});
-  const requested=new URLSearchParams(location.search).get('ritning');
-  if(requested)void restoreFromArchive(requested);else restore();
+  const params=new URLSearchParams(location.search),requested=params.get('ritning');
+  const template=window.NSKDrillTemplates?.get(params.get('mall'));
+  if(requested)void restoreFromArchive(requested);else if(template)openDrillTemplate(template,params);else restore();
  });
 })();

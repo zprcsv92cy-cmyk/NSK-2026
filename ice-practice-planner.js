@@ -162,9 +162,13 @@
   }catch{return [];}
  }
  function boot(){
-  if(new URLSearchParams(location.search).get('visa')!=='ispass')return;
+  const params=new URLSearchParams(location.search);
+  if(params.get('visa')!=='ispass')return;
   $('exerciseArchiveMain').hidden=true;$('icePlannerPage').hidden=false;
-  let plan=null,savedId=null,dirty=false,drawings=[];
+  let plan=null,savedId=null,dirty=false,drawings=[],pending=null;
+  const catalog=window.NSKDrillTemplates,template=catalog?.get(params.get('mall'));
+  const selectedPanel=$('iceSelectedDrill'),selectedButton=$('iceUseSelectedDrill');
+  let loadingCopy=Boolean(template&&params.has('ritning'));
   const message=text=>{$('iceStatus').textContent=text;};
   const saveStatus=text=>{$('iceSaveStatus').textContent=text;};
   const readForm=()=>({age:$('iceAge').value,players:Number($('icePlayers').value),minutes:Number($('iceMinutes').value),stations:Number($('iceStations').value),focus:$('iceFocus').value});
@@ -197,16 +201,36 @@
   }
   function canDiscard(){return !dirty||confirm('Ersätta utkastet utan att spara ändringarna?');}
   const linkFor=exercise=>{
-   const a=node('a',exercise.source==='drawing'?'Öppna i ritverktyget':'Visa i arkivet','nsk-action nsk-action--neutral');
+   const a=node('a',['drawing','template'].includes(exercise.source)?'Öppna i ritverktyget':'Visa i arkivet','nsk-action nsk-action--neutral');
    if(exercise.source==='drawing'&&window.NSKRinkArchive?.isId(exercise.drawingId))a.href='../ritverktyg/?ritning='+encodeURIComponent(exercise.drawingId);
+   else if(exercise.source==='template'&&catalog?.get(exercise.templateId))a.href='../ritverktyg/?mall='+encodeURIComponent(exercise.templateId);
    else if(['nsk','academy'].includes(exercise.source))a.href='?sok='+encodeURIComponent(exercise.title);
    else return null;
    return a;
   };
+  function insertSelected(current){
+   if(!pending)return current;
+   const {age,players}=current.settings;
+   const eligibleSlots=template.phase==='finish'?[{index:current.exercises.length-1,count:players,label:'Avslut'}]:
+    current.groups.map((count,i)=>({index:i+1,count,label:current.settings.stations===1?'Huvudövning':'Station '+(i+1)}));
+   const fits=eligibleSlots.filter(slot=>catalog.matches(template,{age,players:slot.count}));
+   const slot=fits.find(s=>current.exercises[s.index]?.id===pending.id)||fits[0];
+   if(!slot)throw Error(template.title+' passar U9–U12 och '+template.min+'–'+template.max+' spelare '+(template.phase==='finish'?'i avslutet':'per station')+'. Ändra passets val eller föreslå ett nytt pass.');
+   return {next:replaceExercise(current,slot.index,pending),label:slot.label};
+  }
+  function showSelected(){
+   if(!template||!selectedPanel||!selectedButton)return;
+   selectedPanel.hidden=false;
+   $('iceSelectedDrillTitle').textContent=loadingCopy?'Öppnar sparad kopia…':pending?.title||'Kunde inte öppna övningen';
+   $('iceSelectedDrillInfo').textContent=loadingCopy?'Hämtar ritningen från den här enheten.':pending?
+    catalog.iceLabel(template.ice)+' · '+template.min+'–'+template.max+' spelare. Föreslå ett nytt pass eller öppna ett sparat nedan.':
+    'Kopian finns inte sparad på den här enheten. Gå tillbaka till Övningsarkivet och öppna mallen igen.';
+   selectedButton.hidden=!pending||!plan;
+  }
   function renderPlan(){
    if(!plan)return;
    $('iceResult').hidden=false;
-   showMismatch();
+   showMismatch();showSelected();
    const {settings,exercises,groups,rounds,warmTime,stationTime,gameTime,rotate}=plan;
    $('icePlanSummary').textContent=settings.minutes+' min · '+settings.players+' spelare · '+ages[settings.age];
    const missingFocus=!exercises.some(e=>e.tag===settings.focus);
@@ -230,6 +254,12 @@
     const select=document.createElement('select');
     select.setAttribute('aria-label','Byt övning för '+labels[index]);
     const choices=[...eligible(settings.age),...drawings];
+    const pendingFits=pending&&catalog.matches(template,{age:settings.age,players:main?groups[index-1]:settings.players})&&
+     ((template.phase==='main'&&main)||(template.phase==='finish'&&index===exercises.length-1));
+    if(pendingFits){
+     const existing=choices.findIndex(e=>e.id===pending.id);
+     if(existing===-1)choices.push(pending);else choices[existing]=pending;
+    }
     if(!choices.some(e=>e.id===exercise.id))choices.unshift(exercise);
     for(const choice of choices)select.add(new Option(choice.title+(choice.source==='drawing'?' · egen ritning':''),choice.id));
     select.value=exercise.id;
@@ -296,10 +326,14 @@
   $('iceForm').addEventListener('submit',event=>{
    event.preventDefault();
    try{
+    if(loadingCopy)return;
     const proposal=recommend(readForm());if(!canDiscard())return;
-    plan=proposal;savedId=null;dirty=true;saveStatus('');
+    const added=pending?insertSelected(proposal):null;
+    plan=added?.next||proposal;savedId=null;dirty=true;saveStatus('');
     $('iceTitle').value='Ispass '+ages[plan.settings.age]+' · '+focuses[plan.settings.focus].toLocaleLowerCase('sv-SE');
-    renderPlan();message('Utkast klart. Inget har sparats.');$('iceResultHeading').focus({preventScroll:true});
+    renderPlan();message(added?pending.title+' finns i '+added.label.toLocaleLowerCase('sv-SE')+'. Inget ispass har sparats.':'Utkast klart. Inget har sparats.');
+    if(added)$('iceResult').scrollIntoView?.({block:'start'});
+    $('iceResultHeading').focus({preventScroll:true});
    }catch(error){message(error.message);}
   });
   $('iceSave').addEventListener('click',()=>{
@@ -314,6 +348,33 @@
    }catch{saveStatus('Passet kunde inte sparas på den här enheten.');}
   });
   $('iceBack').addEventListener('click',e=>{if(!canDiscard())e.preventDefault();});
+  if(template){
+   const filters=catalog.filters(params),back=catalog.query(filters);
+   $('iceBack').href='./?'+back;
+   const requested=filters.players||template.max;
+   const suggested=template.phase==='main'&&requested>template.max&&requested>=2*template.min&&Math.ceil(requested/2)<=template.max;
+   setForm({age:filters.age||'U9',players:requested>=4?requested:template.max,stations:suggested?2:1,focus:template.tag});
+   selectedButton.addEventListener('click',()=>{
+    try{
+     if(!plan||!pending)return;
+     if(showMismatch()){message('Använd det öppna passets val eller skapa ett nytt förslag först.');return;}
+     const added=insertSelected(plan);plan=added.next;dirty=true;saveStatus('');
+     renderPlan();message(pending.title+' finns i '+added.label.toLocaleLowerCase('sv-SE')+'. Spara när du är klar.');
+     $('iceResult').scrollIntoView?.({block:'start'});
+     $('iceResultHeading').focus({preventScroll:true});
+    }catch(error){message(error.message);}
+   });
+   if(loadingCopy){
+    const reader=window.NSKRinkArchive;
+    const id=params.get('ritning'),submit=$('iceForm').querySelector('button[type=submit]');
+    submit.disabled=true;
+    Promise.resolve().then(()=>reader?.get(id)).then(entry=>{
+     if(reader?.canEdit(entry)&&entry.templateId===template.id)pending={...catalog.practiceEntry(template),
+      id:'drawing-'+id,drawingId:id,source:'drawing',title:String(entry.title).slice(0,100),description:String(entry.description||'').slice(0,160)};
+    }).catch(()=>{}).finally(()=>{loadingCopy=false;submit.disabled=false;showSelected();});
+   }else pending=catalog.practiceEntry(template);
+   showSelected();
+  }
   const refreshDrawings=()=>getLocalDrawings().then(rows=>{drawings=rows;if(plan)renderPlan();}).catch(()=>{});
   renderSaved();void refreshDrawings();
   document.addEventListener('nsk:page-show',()=>{renderSaved();void refreshDrawings();});

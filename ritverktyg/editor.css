@@ -146,3 +146,5 @@ body.rink-fullscreen.rink-tidy-previewing .rink-container{bottom:var(--rink-prev
 .rink-entry-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .rink-entry-actions a{width:auto;min-height:44px;display:inline-flex;align-items:center;padding:8px 12px;text-decoration:none}
 .rink-entry-actions button{margin:0}
+
+.rink-entry-actions[hidden]{display:none!important}

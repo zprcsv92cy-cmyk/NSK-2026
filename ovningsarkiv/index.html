@@ -11,7 +11,7 @@
 <title>Övningsarkiv – NSK</title><meta name="theme-color" content="#b11226">
 <script src="../version.js?v=872"></script>
 <script>document.write('<script src="../print-view.js?v='+window.NSK_VERSION+'" defer><\/script>');</script>
-<script>document.write('<link rel="stylesheet" href="../app.css?v='+window.NSK_VERSION+'">');document.write('<script src="../auth.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-rink-preview.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../hockeyakademin-catalog.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../rink-archive-record.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-backup.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../rink-exercise-library.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-archive.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../ice-practice-planner.js?v='+window.NSK_VERSION+'"><\/script>');</script>
+<script>document.write('<link rel="stylesheet" href="../app.css?v='+window.NSK_VERSION+'">');document.write('<script src="../auth.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-rink-preview.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../hockeyakademin-catalog.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../rink-archive-record.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-backup.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../rink-exercise-library.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../nsk-drill-templates.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../exercise-archive.js?v='+window.NSK_VERSION+'"><\/script>');document.write('<script src="../ice-practice-planner.js?v='+window.NSK_VERSION+'"><\/script>');</script>
 <style>
 .archive-top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 14px}
 .archive-top h1{margin:0;font-size:clamp(1.55rem,4vw,2rem)}
@@ -116,6 +116,21 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
  body.archive-preview-print .archive-preview-text{max-width:none;max-height:none;overflow:visible}
 }
 .archive-source-link{display:inline-block;padding:10px 12px;background:#b11226;color:#fff!important;border-radius:9px;text-decoration:none;font-weight:650;min-height:44px}.archive-source-link:hover,.archive-source-link:focus-visible{background:#881024;text-decoration:underline}
+.drill-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}
+.drill-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.drill-filters label{min-width:0;font-size:.81rem}
+.drill-filters input,.drill-filters select{display:block;width:100%;margin-top:5px;min-height:44px}
+.drill-card{padding:10px;border:1px solid var(--line,#52607a);border-radius:14px}
+.drill-card summary{display:grid;grid-template-columns:74px minmax(0,1fr);align-items:center;gap:12px;cursor:pointer;list-style:none;padding:0}
+.drill-card summary::-webkit-details-marker{display:none}
+.drill-card summary svg{width:74px;height:auto;display:block}
+.drill-card summary strong,.drill-card summary small{display:block}
+.drill-card summary small{margin-top:3px}
+.drill-card .drill-expand::after{content:"Visa upplägg ▾"}
+.drill-card[open] .drill-expand::after{content:"Dölj upplägg ▴"}
+.drill-card p{margin:8px 0;font-size:.92rem}
+.drill-card .archive-actions a{min-height:44px}
+@media print{#drillTemplateSection{display:none!important}}
 </style><script>document.write('<script src="../navigation.js?v='+window.NSK_VERSION+'" defer><\/script>');</script>
 <script>document.write('<link rel="stylesheet" href="../arena-theme.css?v='+window.NSK_VERSION+'">');</script>
 </head><body><div class="wrap">
@@ -145,6 +160,16 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
 <p id="exerciseStatus" class="archive-status" role="status" aria-live="polite"></p></div>
 </section>
 <p id="exerciseEmpty" class="archive-empty" hidden>Inga träffar. Prova ett annat sökord eller rensa filtren.</p>
+<section class="archive-section" id="drillTemplateSection" aria-labelledby="drillTemplateTitle" hidden>
+<h2 id="drillTemplateTitle">Redigerbara övningar</h2>
+<div class="drill-filters" aria-label="Hitta en mall som passar">
+<label>Nivå<select id="drillAge"><option value="">Alla</option><option>U9</option><option>U10</option><option>U11</option><option>U12</option></select></label>
+<label>Per station<input id="drillPlayers" type="number" inputmode="numeric" min="1" max="40" placeholder="Antal" aria-label="Spelare per station"></label>
+<label>Isyta<select id="drillIce"><option value="">Valfri</option><option value="quarter">Kvartsis</option><option value="half">Halvis</option><option value="full">Helis</option></select></label>
+</div>
+<p class="archive-status" id="drillTemplateStatus" aria-live="polite"></p>
+<div id="drillTemplateList" class="drill-grid"></div>
+</section>
 <section class="archive-section" id="exerciseNskSection" aria-labelledby="exerciseNskTitle">
 <h2 id="exerciseNskTitle">NSK:s övningar</h2><div id="exerciseList" class="archive-list"></div></section>
 <section class="archive-section" id="exerciseFileSection" aria-labelledby="exerciseFilesTitle">
@@ -179,6 +204,10 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
 <section class="card ice-card" aria-label="Val för ispasset">
 <details class="ice-brief"><summary>Beskriv passet med egna ord</summary><label>Träningsbeskrivning<textarea id="iceBrief" maxlength="220" rows="2" placeholder="45 minuter för 16 U9-spelare, två stationer, fokus på passningar"></textarea></label><div class="ice-actions"><button type="button" id="iceBriefRead" class="nsk-action nsk-action--neutral">Läs in val</button></div>
 <div id="iceBriefReport" class="ice-feedback" role="status" hidden><p id="iceBriefReadout"></p><p id="iceBriefKept"></p><ul id="iceBriefIssues"></ul></div></details>
+<div class="ice-feedback" id="iceSelectedDrill" hidden>
+<strong id="iceSelectedDrillTitle"></strong><p id="iceSelectedDrillInfo" class="archive-status"></p>
+<button type="button" class="nsk-action nsk-action--neutral" id="iceUseSelectedDrill" hidden>Lägg in i öppet pass</button>
+</div>
 <form id="iceForm">
 <div class="ice-inputs">
 <label>Ålder<select id="iceAge"><option>TKH</option><option selected>U9</option><option>U10</option><option>U11</option><option>U12</option><option value="U13">U13–U16</option><option value="Junior">Junior/senior</option></select></label>
