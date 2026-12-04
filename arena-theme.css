@@ -465,3 +465,35 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
  .matchview-wrap .nsk-shift-player{min-width:0;overflow-wrap:anywhere}
 }
 @media print{#calendarNextActivity{display:none!important}.nsk-shift-player{display:block}}
+
+/* Match the stacked day tile used in the calendar design: SÖN / 06 / DEC. */
+.nsk-calendar-date-tile{
+ display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;
+ box-sizing:border-box;width:clamp(51px,14vw,61px);min-height:77px;padding:7px 4px;
+ border:1px solid #43536a;border-radius:13px;background:#111a27;color:#c5d0df;
+ text-align:center;font-size:.73rem;font-weight:800;line-height:1.1;letter-spacing:.07em;
+}
+.nsk-calendar-date-tile strong{color:#f5f8ff;font-size:clamp(1.47rem,6.8vw,1.95rem);font-weight:850;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+@media screen{
+ html[data-nsk-theme="arena"] body.home-page #activityList .nsk-pool-summary.has-calendar-date-tile{
+  display:grid;grid-template-columns:auto minmax(0,1fr) 15px;grid-template-rows:auto auto auto;
+  align-content:center;align-items:center;gap:2px 10px;padding:11px 12px
+ }
+ html[data-nsk-theme="arena"] body.home-page #activityList .has-calendar-date-tile>.nsk-calendar-date-tile{grid-column:1;grid-row:1/4;align-self:center}
+ html[data-nsk-theme="arena"] body.home-page #activityList .has-calendar-date-tile>.nsk-pool-name{
+  grid-column:2;grid-row:1;padding:0;min-height:0;color:#f2f5f9;font-size:clamp(.97rem,3.8vw,1.16rem);overflow-wrap:anywhere
+ }
+ html[data-nsk-theme="arena"] body.home-page #activityList .has-calendar-date-tile>.nsk-pool-name>.calendar-kind{
+  display:table;margin:0 0 3px;padding:3px 6px;font-size:.69rem;text-transform:uppercase
+ }
+ html[data-nsk-theme="arena"] body.home-page #activityList .has-calendar-date-tile .arena-activity-icon{display:none}
+ html[data-nsk-theme="arena"] body.home-page #activityList .has-calendar-date-tile>.nsk-training-time{grid-column:2;grid-row:2;padding:0;white-space:normal;font-weight:750;color:#e4edf9}
+ html[data-nsk-theme="arena"] body.home-page #activityList .has-calendar-date-tile>.nsk-training-time:empty{display:none}
+ html[data-nsk-theme="arena"] body.home-page #activityList .has-calendar-date-tile>.nsk-pool-hall{grid-column:2;grid-row:3;padding:0;overflow-wrap:anywhere}
+ html[data-nsk-theme="arena"] body.home-page #activityList .has-calendar-date-tile>.nsk-pool-chevron{grid-column:3;grid-row:1/4;margin:0;justify-self:end}
+ .nsk-calendar-next.has-calendar-date-tile{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px}
+ .nsk-calendar-next.has-calendar-date-tile>.nsk-calendar-date-tile{grid-row:1/4;align-self:center}
+ .nsk-calendar-next.has-calendar-date-tile>:not(.nsk-calendar-date-tile):not(a){grid-column:2}
+ .nsk-calendar-next.has-calendar-date-tile>a{grid-column:1/-1}
+}
+@media print{.nsk-calendar-date-tile,.nsk-calendar-date-tile strong{background:#fff;color:#111;border-color:#aaa}}

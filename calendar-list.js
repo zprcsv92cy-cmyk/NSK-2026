@@ -3,27 +3,57 @@
  function sortEntries(entries){
   return entries.slice().sort((a,b)=>Number(a.finished)-Number(b.finished)||(a.finished?b.date.localeCompare(a.date):a.date.localeCompare(b.date))||a.time.localeCompare(b.time)||a.kind.localeCompare(b.kind));
  }
+ const dateLocale={timeZone:'Europe/Stockholm'};
+ const dayLabel=new Intl.DateTimeFormat('sv-SE',{...dateLocale,weekday:'long'});
+ const monthLabel=new Intl.DateTimeFormat('sv-SE',{...dateLocale,month:'short'});
+ const fullLabel=new Intl.DateTimeFormat('sv-SE',{...dateLocale,dateStyle:'full'});
+ function calendarDateParts(value){
+  const key=String(value||'');
+  if(!/^(?:\d{8}|\d{4}-\d{2}-\d{2})$/.test(key))return null;
+  const iso=key.length===8?key.replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3'):key;
+  const date=new Date(iso+'T12:00:00Z');
+  if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==iso)return null;
+  const upper=value=>value.replace(/\.$/,'').toLocaleUpperCase('sv-SE');
+  return {iso,weekday:upper(dayLabel.format(date).slice(0,3)),day:iso.slice(8),month:upper(monthLabel.format(date)),label:fullLabel.format(date)};
+ }
+ function renderDateTile(parent,parts){
+  let tile=parent.querySelector(':scope > .nsk-calendar-date-tile');
+  if(!parts){tile?.remove();parent.classList.remove('has-calendar-date-tile');return false;}
+  if(!tile){
+   tile=document.createElement('time');tile.className='nsk-calendar-date-tile';
+   for(const name of ['weekday','day','month']){
+    const child=document.createElement(name==='day'?'strong':'span');child.setAttribute('aria-hidden','true');tile.append(child);
+   }
+   parent.prepend(tile);parent.classList.add('has-calendar-date-tile');
+  }
+  if(tile.getAttribute('datetime')!==parts.iso){
+   tile.dateTime=parts.iso;tile.setAttribute('aria-label',parts.label);
+   for(const [i,name] of ['weekday','day','month'].entries())tile.children[i].textContent=parts[name];
+  }
+  return true;
+ }
+ function calendarActivityName(text,parts){
+  if(!parts||!text.includes(parts.iso))return text.trim();
+  // Only retire the old date/weekday prefix; keep place names and other details.
+  return text.replace(/^\s*(?:måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag)\s*[•·]\s*/i,'')
+   .replace(parts.iso,'').replace(/^(?:\s*[•·])+|(?:[•·]\s*)+$/g,'').trim();
+ }
  // The quick action follows the same ordering and completion rules as the calendar.
  function nextActivity(entries){
-  return sortEntries(entries).find(item=>{
-   if(item.finished||!/^\d{8}$/.test(item.date))return false;
-   const iso=item.date.replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3');
-   const d=new Date(iso+'T12:00:00Z');
-   return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===iso;
-  })||null;
+  return sortEntries(entries).find(item=>!item.finished&&calendarDateParts(item.date))||null;
  }
  function renderNext(entries){
   const card=document.getElementById('calendarNextActivity');if(!card)return;
   const item=nextActivity(entries);
   card.hidden=!item;if(!item)return;
   const {row,kind,date,time}=item,training=kind==='training';
-  const dateText=date.replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3');
+  const parts=calendarDateParts(date),dateText=parts.iso;
+  renderDateTile(card,parts);
   const hall=(row.querySelector('.nsk-pool-hall')?.textContent||'').trim();
   const group=(row.querySelector('.calendar-kind')?.textContent||'').trim();
   const title=training?(group||'Träning'):'Poolspel';
-  const format=new Intl.DateTimeFormat('sv-SE',{weekday:'short',day:'numeric',month:'short',timeZone:'Europe/Stockholm'});
   document.getElementById('calendarNextTitle').textContent=title;
-  document.getElementById('calendarNextDetails').textContent=[format.format(new Date(dateText+'T12:00:00Z')),time,hall].filter(Boolean).join(' · ');
+  document.getElementById('calendarNextDetails').textContent=[time,hall].filter(Boolean).join(' · ');
   const action=document.getElementById('calendarNextAction');
   action.href=training?'../traningsgrupper/?date='+encodeURIComponent(dateText):'#activityList';
   action.textContent=training?'Planera träningen':'Visa poolspelet';
@@ -51,16 +81,17 @@
       const text='Träning'+(group?' '+group:'');
       if(label&&label.textContent!==text)label.textContent=text;
     }
-    // Keep the date intact without preventing long event names from wrapping.
-    if(name&&!name.querySelector('.calendar-date')){
-      for(const node of [...name.childNodes]){
-        if(node.nodeType!==3)continue;
-        const match=node.textContent.match(/\b\d{4}-\d{2}-\d{2}\b/);if(!match)continue;
-        const dateLabel=document.createElement('span');dateLabel.className='calendar-date';dateLabel.textContent=match[0];
-        node.replaceWith(document.createTextNode(node.textContent.slice(0,match.index)),dateLabel,document.createTextNode(node.textContent.slice(match.index+match[0].length)));break;
+    const raw=training?decodeURIComponent(row.dataset.date):row.dataset.poolDate;
+    const parts=calendarDateParts(raw),summary=row.querySelector('summary.nsk-pool-summary');
+    if(summary&&name&&renderDateTile(summary,parts)){
+      if(!name.querySelector('.nsk-calendar-event-title')){
+        const textNodes=[...name.childNodes].filter(node=>node.nodeType===3);
+        const title=document.createElement('span');title.className='nsk-calendar-event-title';
+        title.textContent=calendarActivityName(textNodes.map(node=>node.textContent).join(''),parts)||(training?'Isträning':'Poolspel');
+        textNodes.forEach(node=>node.remove());
+        name.querySelector('.calendar-kind')?.after(title);
       }
     }
-    const raw=training?decodeURIComponent(row.dataset.date):row.dataset.poolDate;
     const date=raw.replaceAll('-','');
     const time=(row.querySelector(training?'.nsk-training-time':'.nsk-pool-match-time')?.textContent||'').trim();
     const finished=training?window.NSKTrainingCards.finished(raw,time,now):row.dataset.poolFinished==='true';
@@ -80,7 +111,7 @@
    if(!correct){for(const item of up)root.insertBefore(item.row,actions);for(const item of past)root.append(item.row);}
   }finally{observer?.observe(root,{subtree:true,childList:true,characterData:true});}
  }
- window.NSKCalendarList={sortEntries,nextActivity,render};
+ window.NSKCalendarList={sortEntries,nextActivity,calendarDateParts,calendarActivityName,render};
  document.addEventListener('DOMContentLoaded',()=>{
   const root=document.getElementById('activityList');if(!root)return;
   document.getElementById('togglePastActivities')?.addEventListener('click',event=>{const button=event.currentTarget;button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));render();});
