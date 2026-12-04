@@ -49,26 +49,81 @@
   return {settings,warmTime,gameTime,stationTime,rotate,rounds,groups,
    exercises:[warm,...mains.slice(0,stations),finish].map(e=>({...e}))};
  }
- function parseBrief(raw){
-  const str=String(raw||'').trim().toLocaleLowerCase('sv-SE');
+ const fields={age:{id:'iceAge',label:'Ålder'},players:{id:'icePlayers',label:'Spelare'},
+  minutes:{id:'iceMinutes',label:'Istid'},stations:{id:'iceStations',label:'Stationer'},focus:{id:'iceFocus',label:'Fokus'}};
+ function formatField(key,value){
+  if(key==='age')return ages[value]||'Inte valt';
+  if(key==='focus')return focuses[value]||'Inte valt';
+  if(!Number.isFinite(value)||value<1)return 'Inget giltigt antal';
+  return key==='minutes'?value+' min':String(value);
+ }
+ function changedFields(settings,form){
+  return Object.keys(fields).filter(key=>settings[key]!==form[key]);
+ }
+ function interpretBrief(raw){
+  const str=String(raw||'').normalize('NFC').trim().toLocaleLowerCase('sv-SE');
   if(!str||str.length>220)throw Error('Skriv en kort beskrivning, till exempel 45 minuter för 16 U9-spelare.');
-  const result={};
-  const m=str.match(/(?:^|\s)(\d{1,3})\s*(?:minuter|min)(?=[\s.,;]|$)/u);
-  const p=str.match(/(?:^|\s)(\d{1,2})\s+(?:(?:u\s*\d{1,2}|tkh)[-– ]*)?spelare(?=[\s.,;]|$)/u);
-  const a=str.match(/(?:^|[^\p{L}\d])u\s*(\d{1,2})(?=[^\d]|$)/u);
-  const s=str.match(/(?:^|\s)([123]|en|ett|två|tre)\s+station(?:er)?(?=[\s.,;]|$)/u);
-  const stationWords={en:1,ett:1,två:2,tre:3};
-  if(m)result.minutes=Number(m[1]);
-  if(p)result.players=Number(p[1]);
-  if(a){const n=Number(a[1]);if(n>=9&&n<=16)result.age=n>=13?'U13':'U'+n;}
-  else if(/\btkh\b/.test(str))result.age='TKH';
-  else if(/junior|senior/.test(str))result.age='Junior';
-  if(s)result.stations=stationWords[s[1]]||Number(s[1]);
-  const focusText=str.match(/fokus\s+på\s+([^.,;]+)/u)?.[1]||str;
-  const hits=[['pass',/passning/u],['skate',/skridsko/u],['puck',/puckkontroll|puckföring/u],['shoot',/skott|avslut/u],['game',/smålagsspel/u]].filter(([,re])=>re.test(focusText));
-  if(hits.length===1)result.focus=hits[0][0];
-  if(!Object.keys(result).length)throw Error('Jag kunde inte läsa några val. Använd fälten nedan.');
-  return result;
+  const found={},values={},warnings=[],spans=[];
+  const stationWords={noll:0,en:1,ett:1,två:2,tre:3,fyra:4,fem:5,sex:6};
+  const bounds={minutes:[20,120],players:[4,40],stations:[1,3]};
+  function negative(index){
+   const before=str.slice(0,index).split(/[.,;!?\n]/u).at(-1).trimEnd();
+   return /(?:^|\s)(?:inte|ej|utan|inga|ingen)(?:\s+(?:fokus|på|fokus på|totalt))?$/u.test(before);
+  }
+  function collect(key,regex,read){
+   for(const match of str.matchAll(regex)){
+    if(negative(match.index))continue;
+    const value=read(match);
+    const candidates=found[key]||=[];
+    candidates.push(value);
+    spans.push([match.index,match.index+match[0].length]);
+    if(bounds[key]){
+     const before=str.slice(0,match.index);
+     const alternative=key==='stations'?
+      before.match(/(?<![\p{L}\d.,-])(\d+|noll|en|ett|två|tre|fyra|fem|sex)(?:\s+(?:eller|till)\s+|\s*[–—]\s*)$/u):
+      before.match(/(?<![\p{L}\d.,-])(\d+)(?:\s+(?:eller|till)\s+|\s*[–—]\s*)$/u);
+     if(alternative&&!negative(alternative.index)){
+      candidates.push(stationWords[alternative[1]]??Number(alternative[1]));
+      spans.push([alternative.index,match.index]);
+     }
+    }
+   }
+  }
+  collect('minutes',/(?<![\p{L}\d.,-])(\d+)\s*(?:minuter|min)(?![\p{L}])/gu,m=>Number(m[1]));
+  collect('age',/(?<![\p{L}\d])(?:u\s*(\d{1,2})|tkh|junior|senior)(?![\p{L}\d])/gu,m=>{
+   if(!m[1])return m[0]==='tkh'?'TKH':'Junior';
+   const age=Number(m[1]);return age<9||age>16?null:age>=13?'U13':'U'+age;
+  });
+  // An age between the player count and the word "spelare" is also read on its own.
+  collect('players',/(?<![\p{L}\d.,-])(\d+)\s+(?:(?:u\s*\d{1,2}|tkh)[-– ]*)?spelare(?![\p{L}])/gu,m=>Number(m[1]));
+  collect('stations',/(?<![\p{L}\d.,-])(\d+|noll|en|ett|två|tre|fyra|fem|sex)\s+station(?:er)?(?![\p{L}])/gu,m=>stationWords[m[1]]??Number(m[1]));
+  for(const [focus,regex] of [
+   ['pass',/(?<![\p{L}])passning(?:ar)?(?![\p{L}])/gu],['skate',/(?<![\p{L}])skridsko(?:åkning)?(?![\p{L}])/gu],
+   ['puck',/(?<![\p{L}])puck(?:kontroll|föring)(?![\p{L}])/gu],['shoot',/(?<![\p{L}])(?:skott|avslut)(?![\p{L}])/gu],
+   ['game',/(?<![\p{L}])smålagsspel(?![\p{L}])/gu]
+  ])collect('focus',regex,()=>focus);
+  for(const key of Object.keys(fields)){
+   const unique=[...new Set(found[key]||[])];
+   if(!unique.length)continue;
+   if(unique.length>1){
+    warnings.push(fields[key].label+': flera olika uppgifter. Välj ett värde i formuläret.');
+   }else if(unique[0]===null){
+    warnings.push('Ålder: välj TKH, U9–U16 eller junior/senior.');
+   }else if(bounds[key]&&!integers(unique[0],...bounds[key])){
+    warnings.push(fields[key].label+': ange '+bounds[key].join('–')+'.');
+   }else values[key]=unique[0];
+  }
+  // Keep the words that had no matching field, so extra instructions never
+  // disappear behind an otherwise successful interpretation.
+  const unparsed=str.split('').map((ch,i)=>spans.some(([start,end])=>start<=i&&i<end)?' ':ch).join('')
+   .replace(/(?<![\p{L}])(?:jag|vill|ha|ett|ispass|för|med|och|eller|på|fokus|totalt)(?![\p{L}])/gu,' ')
+   .replace(/[\s.,;:!?–-]+/gu,' ').trim();
+  return {values,warnings,unparsed};
+ }
+ function parseBrief(raw){
+  const {values}=interpretBrief(raw);
+  if(!Object.keys(values).length)throw Error('Jag kunde inte läsa några val. Använd fälten nedan.');
+  return values;
  }
  function swapStations(plan,at,delta){
   const next=at+delta;
@@ -81,7 +136,7 @@
   if(!Number.isInteger(index)||index<0||index>=plan.exercises.length||!exercise?.id)return plan;
   const exercises=[...plan.exercises];exercises[index]={...exercise};return {...plan,exercises};
  }
- window.NSKIcePractice=Object.freeze({recommend,parseBrief,swapStations,replaceExercise,eligible});
+ window.NSKIcePractice=Object.freeze({recommend,parseBrief,interpretBrief,changedFields,swapStations,replaceExercise,eligible});
  const node=(tag,text,className)=>{const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el;};
  function button(label,fn,disabled=false){
   const b=node('button',label,'nsk-action nsk-action--neutral');b.type='button';b.disabled=disabled;b.addEventListener('click',fn);return b;
@@ -113,7 +168,33 @@
   const message=text=>{$('iceStatus').textContent=text;};
   const saveStatus=text=>{$('iceSaveStatus').textContent=text;};
   const readForm=()=>({age:$('iceAge').value,players:Number($('icePlayers').value),minutes:Number($('iceMinutes').value),stations:Number($('iceStations').value),focus:$('iceFocus').value});
-  function setForm(value){for(const [field,id] of Object.entries({age:'iceAge',players:'icePlayers',minutes:'iceMinutes',stations:'iceStations',focus:'iceFocus'}))if(value[field]!==undefined)$(id).value=value[field];}
+  function setForm(value){for(const [field,{id}] of Object.entries(fields))if(value[field]!==undefined)$(id).value=value[field];}
+  function showMismatch(){
+   const current=readForm(),changes=plan?changedFields(plan.settings,current):[];
+   const warning=$('iceMismatch'),details=$('iceMismatchFields');
+   warning.hidden=!changes.length;
+   $('iceFormMismatch').hidden=!changes.length;
+   $('iceSave').disabled=Boolean(changes.length);
+   details.replaceChildren(...changes.map(key=>node('li',
+    fields[key].label+': '+formatField(key,plan.settings[key])+' i förslaget, '+formatField(key,current[key])+' i formuläret.')));
+   return changes.length>0;
+  }
+  function showBriefReport(result){
+   const current=readForm(),read=[],unchanged=[];
+   for(const key of Object.keys(fields)){
+    if(Object.hasOwn(result.values,key))read.push(fields[key].label+': '+formatField(key,result.values[key]));
+    else unchanged.push(fields[key].label+': '+formatField(key,current[key]));
+   }
+   const report=$('iceBriefReport'),items=$('iceBriefIssues');
+   $('iceBriefReadout').textContent=read.length?'Inläst: '+read.join(' · '):'Inga val lästes in.';
+   $('iceBriefKept').textContent=unchanged.length?'Oförändrat: '+unchanged.join(' · '):'';
+   $('iceBriefKept').hidden=!unchanged.length;
+   const warnings=[...result.warnings];
+   if(result.unparsed)warnings.push('Tolkades inte: ”'+result.unparsed+'”.');
+   items.replaceChildren(...warnings.map(value=>node('li',value)));
+   items.hidden=!warnings.length;
+   report.hidden=false;
+  }
   function canDiscard(){return !dirty||confirm('Ersätta utkastet utan att spara ändringarna?');}
   const linkFor=exercise=>{
    const a=node('a',exercise.source==='drawing'?'Öppna i ritverktyget':'Visa i arkivet','nsk-action nsk-action--neutral');
@@ -125,6 +206,7 @@
   function renderPlan(){
    if(!plan)return;
    $('iceResult').hidden=false;
+   showMismatch();
    const {settings,exercises,groups,rounds,warmTime,stationTime,gameTime,rotate}=plan;
    $('icePlanSummary').textContent=settings.minutes+' min · '+settings.players+' spelare · '+ages[settings.age];
    const missingFocus=!exercises.some(e=>e.tag===settings.focus);
@@ -194,10 +276,23 @@
    if(!root.children.length)root.append(node('li','Inga pass sparade på enheten.'));
   }
   $('iceTitle').addEventListener('input',()=>{if(plan){dirty=true;saveStatus('');}});
+  $('iceBrief').addEventListener('input',()=>{$('iceBriefReport').hidden=true;});
   $('iceBriefRead').addEventListener('click',()=>{
-   try{setForm(parseBrief($('iceBrief').value));message('Jag fyllde i de val jag kunde läsa. Kontrollera fälten och tryck Föreslå ispass.');}
-   catch(error){message(error.message);}
+   try{
+    const result=interpretBrief($('iceBrief').value);
+    setForm(result.values);showBriefReport(result);showMismatch();message('');
+   }catch(error){$('iceBriefReport').hidden=true;message(error.message);}
   });
+  for(const {id} of Object.values(fields)){
+   $(id).addEventListener('input',()=>{saveStatus('');showMismatch();});
+   $(id).addEventListener('change',showMismatch);
+  }
+  $('iceUsePlanSettings').addEventListener('click',()=>{
+   if(!plan)return;
+   setForm(plan.settings);showMismatch();
+   $('iceSave').focus({preventScroll:true});
+  });
+  $('iceMakeUpdated').addEventListener('click',()=>$('iceForm').querySelector('button[type=submit]').click());
   $('iceForm').addEventListener('submit',event=>{
    event.preventDefault();
    try{
@@ -208,7 +303,7 @@
    }catch(error){message(error.message);}
   });
   $('iceSave').addEventListener('click',()=>{
-   if(!plan)return;
+   if(!plan||showMismatch())return;
    const title=$('iceTitle').value.trim();if(!title){saveStatus('Ge ispasset ett namn.');$('iceTitle').focus();return;}
    try{
     const saved=listSaved();
