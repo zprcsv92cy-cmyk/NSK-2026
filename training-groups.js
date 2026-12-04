@@ -530,9 +530,26 @@
         await worker.setParameters({tessedit_pageseg_mode:'3'});
         for(let i=0;i<files.length;i++){
           setStatus('Läser bild '+(i+1)+' av '+files.length+'…');
-          const result=await worker.recognize(files[i],{}, {tsv:verifyTab});
-          const text=result.data?.text||'';
-          if(verifyTab&&!await verifyAttendanceImage(files[i],result.data?.tsv))cropped=true;
+          let result=await worker.recognize(files[i],{}, {tsv:verifyTab});
+          let text=result.data?.text||'';
+          if(verifyTab&&!await verifyAttendanceImage(files[i],result.data?.tsv)){
+            if(croppedAttendanceText(text)!==null){
+              cropped=true;
+            }else{
+              // The automatic layout can put the right-hand tab in a separate
+              // text block. Try reading physical rows without relaxing the
+              // requirement to see the green underline under Kommer.
+              const firstText=text;
+              setStatus('Kontrollerar flikraden igen…');
+              await worker.setParameters({tessedit_pageseg_mode:'6'});
+              result=await worker.recognize(files[i],{}, {tsv:true});
+              text=result.data?.text||'';
+              if(!await verifyAttendanceImage(files[i],result.data?.tsv))
+                throw Error('Fliken Kommer kunde inte verifieras. Välj Kommer i Svenskalag och ta en ny bild.');
+              if(attendanceSourceCount([firstText,text]).conflict)
+                throw Error('Importen stoppades. Svenskalags antal kunde inte läsas entydigt. Ta en ny bild där hela Kommer-listan syns.');
+            }
+          }
           texts.push(text);
           if(prepare(text)===null)throw Error('Fliken Kommer kunde inte verifieras. Välj Kommer i Svenskalag och ta en ny bild.');
           // Retry with different in-memory image transformations until the
