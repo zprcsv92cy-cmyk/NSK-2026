@@ -20,3 +20,21 @@ test('start card points at the first valid uncompleted calendar activity',()=>{
  assert.equal(next([second,past,bad,first]),first);
  assert.equal(next([past,bad]),null);
 });
+
+test('stacked Swedish date is calendar-stable and rejects invalid days',()=>{
+ const parts=context.window.NSKCalendarList.calendarDateParts;
+ const date=parts('20261206');
+ assert.equal(date.iso,'2026-12-06');
+ assert.deepEqual([date.weekday,date.day,date.month],['SÖN','06','DEC']);
+ assert.match(date.label,/söndag 6 december 2026/);
+ assert.equal(parts('2026-02-29'),null);
+ assert.equal(parts('2026-13-06'),null);
+ assert.equal(parts('2024-02-29').day,'29');
+});
+test('date tile replaces only the redundant prefix and keeps the venue text',()=>{
+ const {calendarActivityName:title,calendarDateParts:parts}=context.window.NSKCalendarList;
+ const date=parts('20261206');
+ assert.equal(title('Söndag • Poolspel i NSK Arena • 2026-12-06',date),'Poolspel i NSK Arena');
+ assert.equal(title('Söndag • 2026-12-06',date),'');
+ assert.equal(title('Ort med • internt avskiljare',date),'Ort med • internt avskiljare');
+});
