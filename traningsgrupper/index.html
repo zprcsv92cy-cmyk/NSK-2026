@@ -44,6 +44,13 @@ document.write('<script src="../training-groups.js?v='+window.NSK_VERSION+'"><\/
 </style>
 <script>document.write('<script src="../navigation.js?v='+window.NSK_VERSION+'" defer><\/script>');</script>
 <script>document.write('<link rel="stylesheet" href="../arena-theme.css?v='+window.NSK_VERSION+'">');</script>
+<style>
+.training-group-counts{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:12px 0 0;padding:9px 10px;border:1px solid var(--arena-border,var(--line));border-radius:9px;background:#152337;color:#e3edfa;font-size:.88rem}
+.training-group-counts:empty{display:none}
+.training-group-count-label{flex-basis:100%;font-weight:700}
+.training-group-count-chip{display:inline-flex;padding:3px 7px;border-radius:6px;background:#263a53;color:#f2f7ff;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media print{.training-group-counts{display:none!important}}
+</style>
 </head>
 <body class="training-page">
 <div class="wrap">
@@ -90,6 +97,7 @@ document.write('<script src="../training-groups.js?v='+window.NSK_VERSION+'"><\/
   <div class="training-controls"><label>Antal tröjfärger<select id="trainingShirtColorCount"><option value="2">2 – röd och vit</option><option value="3" selected>3 – röd, vit och svart</option><option value="4">4 – röd, vit, svart och grön</option><option value="5">5 – röd, vit, svart, grön och gul</option><option value="6">6 – röd, vit, svart, grön, gul och blå</option></select></label></div>
   <p class="small no-print">Fördela tröjfärger jämnar ut grupperna. Flytta spelare med färgvalet vid namnet eller dra dem mellan grupperna. Ändringar sparas automatiskt.</p>
   <div class="training-actions no-print"><button type="button" id="trainingSaveColors" class="nsk-action nsk-action--primary">Spara tröjfärger</button><button type="button" id="trainingGroupButton" class="nsk-action nsk-action--neutral">Fördela tröjfärger</button></div>
+  <p id="trainingGroupCounts" class="training-group-counts no-print" role="status" aria-atomic="true"></p>
   <p id="trainingColorStatus" class="training-save-status no-print" role="status" aria-live="polite"></p>
   <div class="training-groups" id="trainingGroups"></div>
 </section>

@@ -264,10 +264,28 @@
     allocation[targetIndex].push(id);
     persist();renderGroups();
   }
+  function renderGroupCounts(groups){
+    const summary=$('trainingGroupCounts');if(!summary)return;
+    const entries=groups.some(group=>group.count>0)?groups:[];
+    const signature=JSON.stringify(entries);
+    if(summary.dataset.counts===signature)return;
+    summary.dataset.counts=signature;
+    if(!entries.length){
+      summary.textContent='Inga utespelare valda.';
+      return;
+    }
+    const label=document.createElement('span');label.className='training-group-count-label';label.textContent='Utespelare per tröjfärg';
+    summary.replaceChildren(label,...entries.map(({name,count})=>{
+      const chip=document.createElement('span');chip.className='training-group-count-chip';
+      chip.textContent=name+' '+count;
+      return chip;
+    }));
+  }
   function renderGroups(){
     const root=$('trainingGroups');root.replaceChildren();
     const available=new Map(players.map(p=>[String(p.id),p.full_name]));
     const assigned=new Set(allocation.flat().map(String));
+    const groupCounts=[];
     for(const i of [...Array(shirtColorCount).keys(),-1]){
       const ids=i<0?players.filter(p=>selected.has(String(p.id))&&!goalies.includes(String(p.id))&&!assigned.has(String(p.id))).map(p=>String(p.id)):allocation[i];
       if(i<0&&!ids.length)continue;
@@ -302,8 +320,10 @@
         select.addEventListener('change',()=>movePlayerToColor(key,Number(select.value)));
         li.append(name,select);ul.append(li);
       }
+      if(i>=0||ul.children.length)groupCounts.push({name:heading.textContent,count:ul.children.length});
       section.append(heading,ul);root.append(section);
     }
+    renderGroupCounts(groupCounts);
   }
   function distribute(){
     const previous=JSON.stringify(allocation);balanceColorGroups();
