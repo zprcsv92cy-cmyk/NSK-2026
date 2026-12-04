@@ -117,6 +117,8 @@
    chevron.textContent='⌄';
    summary.append(name,origin,chevron);if(item.calendarHidden){const badge=document.createElement('small');badge.className='small';badge.textContent=' · Borttagen';name.append(badge);}
    const matches=matchesForPool(item,calendarMatches);
+   // Keep the summary's match times available before the lazy card body opens.
+   row.dataset.poolMatchStarts=matches.map(match=>match.startTime||'').join('|');
    const gathering=nskPoolGathering(matches.map(match=>match.startTime));
    if(gathering)origin.textContent+=' • '+gathering;
    appendLazyCalendarCard(row,summary,()=>{

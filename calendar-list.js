@@ -42,18 +42,43 @@
  function nextActivity(entries){
   return sortEntries(entries).find(item=>!item.finished&&calendarDateParts(item.date))||null;
  }
+ function poolFirstStart(values){
+  const times=values.map(value=>{
+   const match=String(value||'').trim().match(/^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
+   const time=match?match[1]+':'+match[2]:'';
+   return time!=='00:00'?time:'';
+  });
+  const known=times.filter(Boolean).sort();
+  if(!known.length)return '';
+  return (known.length===times.length?'Första matchstart: ':'Tidigaste angivna start: ')+known[0];
+ }
+ function renderPoolFirstStart(summary,row){
+  const starts=row.hasAttribute('data-pool-match-starts')
+   ?row.dataset.poolMatchStarts.split('|')
+   :[...row.querySelectorAll('.nsk-pool-match-time')].map(node=>node.textContent);
+  const label=poolFirstStart(starts);
+  if(!summary)return label;
+  let time=summary.querySelector(':scope > .nsk-pool-first-start');
+  if(!label){time?.remove();return '';}
+  if(!time){
+   time=document.createElement('span');time.className='nsk-pool-first-start';
+   summary.append(time);
+  }
+  if(time.textContent!==label)time.textContent=label;
+  return label;
+ }
  function renderNext(entries){
   const card=document.getElementById('calendarNextActivity');if(!card)return;
   const item=nextActivity(entries);
   card.hidden=!item;if(!item)return;
-  const {row,kind,date,time}=item,training=kind==='training';
+  const {row,kind,date,time,poolStart}=item,training=kind==='training';
   const parts=calendarDateParts(date),dateText=parts.iso;
   renderDateTile(card,parts);
   const hall=(row.querySelector('.nsk-pool-hall')?.textContent||'').trim();
   const group=(row.querySelector('.calendar-kind')?.textContent||'').trim();
   const title=training?(group||'Träning'):'Poolspel';
   document.getElementById('calendarNextTitle').textContent=title;
-  document.getElementById('calendarNextDetails').textContent=[time,hall].filter(Boolean).join(' · ');
+  document.getElementById('calendarNextDetails').textContent=[training?time:poolStart,hall].filter(Boolean).join(' · ');
   const action=document.getElementById('calendarNextAction');
   action.href=training?'../traningsgrupper/?date='+encodeURIComponent(dateText):'#activityList';
   action.textContent=training?'Planera träningen':'Visa poolspelet';
@@ -96,7 +121,8 @@
     const time=(row.querySelector(training?'.nsk-training-time':'.nsk-pool-match-time')?.textContent||'').trim();
     const finished=training?window.NSKTrainingCards.finished(raw,time,now):row.dataset.poolFinished==='true';
     if(training)row.dataset.trainingFinished=String(finished);
-    return {row,date,time,finished,kind:training?'training':'pool'};
+    const poolStart=training?'':renderPoolFirstStart(summary,row);
+    return {row,date,time,poolStart,finished,kind:training?'training':'pool'};
    });
    const ordered=sortEntries(entries),up=ordered.filter(item=>!item.finished),past=ordered.filter(item=>item.finished);
    renderNext(up);
@@ -111,7 +137,7 @@
    if(!correct){for(const item of up)root.insertBefore(item.row,actions);for(const item of past)root.append(item.row);}
   }finally{observer?.observe(root,{subtree:true,childList:true,characterData:true});}
  }
- window.NSKCalendarList={sortEntries,nextActivity,calendarDateParts,calendarActivityName,render};
+ window.NSKCalendarList={sortEntries,nextActivity,calendarDateParts,calendarActivityName,poolFirstStart,render};
  document.addEventListener('DOMContentLoaded',()=>{
   const root=document.getElementById('activityList');if(!root)return;
   document.getElementById('togglePastActivities')?.addEventListener('click',event=>{const button=event.currentTarget;button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));render();});
