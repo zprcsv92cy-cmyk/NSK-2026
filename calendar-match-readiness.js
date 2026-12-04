@@ -1,8 +1,10 @@
 (() => {
+  const missingGoalie='Saknar sparad målvakt';
+  const validId=value=>/^[1-9]\d*$/.test(String(value))&&Number.isSafeInteger(Number(value));
   function describe(pool, config, rows, lag, match){
     if(!pool||pool.removed||pool.deleting)return ['unknown','Status saknas'];
     if(pool.active===false)return ['done','Poolspel avslutat'];
-    if(!config?.goalie_player_id)return ['missing','Saknar sparad målvakt'];
+    if(!config?.goalie_player_id)return ['missing',missingGoalie];
     if(pool.pending_matches?.some(row=>Number(row.lag_no)===lag&&Number(row.match_no)===match))
       return ['missing','Sparning inte klar'];
     const ids=new Set((config.players_on_field||[]).filter(id=>id!==config.goalie_player_id));
@@ -24,7 +26,24 @@
   }
   const active=new WeakSet();
   const selector='details[data-readiness-pool]';
-  function paint(node,state,text){node.dataset.state=state;node.textContent=text;node.hidden=false;}
+  function paint(node,state,text,action){
+    node.dataset.state=state;node.textContent=text;node.hidden=false;
+    node.classList?.toggle('has-goalie-shortcut',Boolean(action));
+    if(!action)return;
+    const button=document.createElement('button');button.type='button';button.className='nsk-match-goalie-shortcut';
+    button.textContent='Öppna laguppställningen';
+    button.setAttribute('aria-label','Öppna laguppställningen för lag '+action.lag+', match '+action.match);
+    button.addEventListener('click',()=>{
+      if(!button.isConnected||!action.canOpen())return;
+      const {poolId,lag,match}=action;
+      sessionStorage.setItem('nsk2_pool_id',String(poolId));
+      sessionStorage.setItem('nsk2_lag_nr',String(lag));
+      sessionStorage.setItem('nsk2_match_no',String(match));
+      sessionStorage.setItem('nsk2_lineup_match_'+poolId+'_'+lag,String(match));
+      (window.NSKNavigate||((url)=>{location.href=url;}))('../laguppstallning/',{focus:true});
+    });
+    node.append(button);
+  }
   async function load(card){
     if(!card?.open||!card.isConnected||active.has(card)||!window.DB?.readCalendarMatchReadiness)return;
     const chips=[...card.querySelectorAll('[data-readiness-match]')];
@@ -42,7 +61,12 @@
         const configs=data.configs.filter(row=>row.lag_no===lag&&row.match_no===match);
         if(data.pool?.active!==false&&configs.length!==1){paint(chip,'unknown','Status saknas');continue;}
         const rows=data.shifts.filter(row=>row.lag_no===lag&&row.match_no===match).sort((a,b)=>a.shift_no-b.shift_no);
-        paint(chip,...describe(data.pool,configs[0],rows,lag,match));
+        const [state,text]=describe(data.pool,configs[0],rows,lag,match);
+        const canOpen=()=>Boolean(token&&club&&current()&&card.contains(chip)&&
+          window.Auth?.can?.('lineup:edit',club)===true&&card.dataset.poolFinished!=='true');
+        const action=text===missingGoalie&&[poolId,lag,match].every(validId)&&canOpen()
+          ?{poolId,lag,match,canOpen}:null;
+        paint(chip,state,text,action);
       }
     }catch{
       if(current())for(const chip of chips)paint(chip,'unknown','Status kunde inte hämtas');

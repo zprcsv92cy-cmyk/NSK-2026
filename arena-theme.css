@@ -497,3 +497,14 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
  .nsk-calendar-next.has-calendar-date-tile>a{grid-column:1/-1}
 }
 @media print{.nsk-calendar-date-tile,.nsk-calendar-date-tile strong{background:#fff;color:#111;border-color:#aaa}}
+
+@media screen{
+ .nsk-pool-match-line:has(.has-goalie-shortcut)>.has-goalie-shortcut{
+  grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;
+  max-width:100%;margin-top:3px;border-radius:9px;padding:4px 8px;box-sizing:border-box
+ }
+ html[data-nsk-theme="arena"] body button.nsk-match-goalie-shortcut{
+  min-height:44px;background:#1a293b;color:#f5f8ff;border-color:#637b96;
+  font-size:.84rem;line-height:1.2;padding:6px 9px;white-space:normal;text-align:center;max-width:100%
+ }
+}
