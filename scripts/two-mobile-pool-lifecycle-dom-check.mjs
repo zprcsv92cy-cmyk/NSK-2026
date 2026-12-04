@@ -12,7 +12,7 @@ async function waitFor(fn,why){for(let i=0;i<240;i++){if(fn())return;await new P
 async function setup(t){
  const f=await fixture(t);
  await f.db.prepare('CREATE TABLE pool_calendar_imports(pool_id INTEGER PRIMARY KEY)').run();
- for(const file of ['20261024_svenskalag_calendar_events.sql','20261026_pool_flow.sql','20261029_pool_flow_operations.sql']){
+ for(const file of ['20261024_svenskalag_calendar_events.sql','20261026_pool_flow.sql','20261029_pool_flow_operations.sql','20261204_pool_play_tracking.sql']){
   const sqls=read('migrations/'+file).replace(/^\s*--.*$/gm,'').split(';').filter(s=>s.trim());
   await f.db.batch(sqls.map(s=>f.db.prepare(s)));
  }
@@ -47,7 +47,7 @@ async function setup(t){
   return Response.json(row);
  };
  t.after(()=>{globalThis.fetch=before;});
- const env={...f.env,BASEROW_TABLE_IDS:JSON.stringify(tables),BASEROW_TOKEN:'synthetic',NSK_POOL_FLOW_ENABLED:'true',NSK_REQUIRE_PERSONAL_POOL_WRITES:'true',NSK_REQUIRE_PERSONAL_MATCH_WRITES:'true',NSK_ENABLE_SHARED_TRAINING:'true',NSK_REQUIRE_PERSONAL_COACH_SELECTION:'true',NSK_REQUIRE_SCOPED_ROSTER_READS:'true',NSK_REQUIRE_SCOPED_TEAM_READS:'true',NSK_REQUIRE_SCOPED_COLLECTION_READS:'true',NSK_TRAINERS:{get:async()=>({coach_ids:[21]})}};
+ const env={...f.env,BASEROW_TABLE_IDS:JSON.stringify(tables),BASEROW_TOKEN:'synthetic',NSK_POOL_FLOW_ENABLED:'true',NSK_TRACK_POOL_PLAY_STATUS:'true',NSK_REQUIRE_PERSONAL_POOL_WRITES:'true',NSK_REQUIRE_PERSONAL_MATCH_WRITES:'true',NSK_ENABLE_SHARED_TRAINING:'true',NSK_REQUIRE_PERSONAL_COACH_SELECTION:'true',NSK_REQUIRE_SCOPED_ROSTER_READS:'true',NSK_REQUIRE_SCOPED_TEAM_READS:'true',NSK_REQUIRE_SCOPED_COLLECTION_READS:'true',NSK_TRAINERS:{get:async()=>({coach_ids:[21]})}};
  const locks=new Map();
  env.SHIFT_LOCK={idFromName:v=>v,get:key=>{
   if(!locks.has(key)){
@@ -55,7 +55,7 @@ async function setup(t){
    locks.set(key,{fetch:(u,init)=>instance.fetch(new Request(u,init))});
   }return locks.get(key);
  }};
- async function page(kind,actor='user',match=1){
+ async function page(kind,actor='user',match=1,{allowError=false}={}){
   const dom=new JSDOM(readHtml(kind),{url:origin+'/'+kind+'/',runScripts:'outside-only',pretendToBeVisual:true});
   const w=dom.window,$=id=>w.document.getElementById(id);t.after(()=>w.close());
   await new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));
@@ -81,14 +81,14 @@ async function setup(t){
    return response;
   };
   w.eval(read('db.js'));
-  if(kind==='startsida'){w.eval(read('calendar-list.js'));w.eval(read('calendar-active-match.js'));}
+  if(kind==='startsida')w.eval(read('calendar-list.js'));
   w.eval(read('app.js'));await w.NSK2App.init();
   if(kind==='startsida')w.NSKCalendarList.render();
-  assert.equal($('appError').textContent,'',kind+' '+actor);
+  if(!allowError)assert.equal($('appError').textContent,'',kind+' '+actor);
   const refresh=timers.findLast(x=>x.ms===5000)?.cb;
   return {w,$,state,prompt,routes,refresh,press:()=>$('nextShiftBtn').click(),close:()=>$('finishWholePool').onclick(),status:()=>$('matchConnectionStatus').textContent};
  }
- return {page,pool,pools,rows,writes,requests,sessions,tables};
+ return {page,pool,pools,rows,configs,writes,requests,sessions,tables,db:f.db};
 }
 const shownStats=p=>[...p.w.document.querySelectorAll('#goalieStatsList tbody tr')].map(tr=>[...tr.cells].map(cell=>cell.textContent.trim()));
 test('whole pool: two phones, lost reply and reconnect, both matches closed, one calendar record, exact statistics',async t=>{
@@ -139,4 +139,48 @@ test('forced pool close never adds an unplayed scheduled match to statistics',as
  const after=shownStats(await x.page('malvaktsstatistik','delegate'));
  assert.equal(x.rows.filter(r=>r.Matchnummer===2&&r.Genomfört).length,0);
  assert.deepEqual(after,before,'forcing pool closure must not add an unplayed match');
+});
+
+test('closing a new pool with no shift rows keeps zero played matches, without changing historical counts',async t=>{
+ const x=await setup(t);
+ x.rows.splice(0); // Nothing was generated or checked for either planned match.
+ x.pools.push({...x.pool,id:20,Aktiv:false,Status:'Avslutat',Namn:'TEST äldre arkiv'});
+ x.configs.push({...x.configs[0],id:41,Poolspel:[20]});
+ const counters=async()=>shownStats(await x.page('malvaktsstatistik','delegate'));
+ const expected=[['Test Beta','1','1','0'],['Test Gamma','1','1','0'],['Test Alfa','1','0','1']];
+ assert.deepEqual(await counters(),expected);
+ const unauthorized=await x.page('matchvy','delegate');await unauthorized.close();
+ assert.match(unauthorized.$('appError').textContent,/Saknar behörighet/);
+ assert.equal((await x.db.prepare('SELECT count(*) AS n FROM pool_play_tracking').first()).n,0);
+ assert.equal(x.pool.Aktiv,true);
+
+ const lead=await x.page('matchvy','user');await lead.close();
+ assert.equal(lead.$('appError').textContent,'');assert.equal(x.pool.Aktiv,false);
+ assert.match(lead.prompt.at(-1),/Kvar att avsluta: Lag 1, match 1; Lag 1, match 2/);
+ assert.deepEqual((await x.db.prepare('SELECT team_id,pool_id FROM pool_play_tracking').all()).results,[{team_id:18,pool_id:10}]);
+ assert.deepEqual(await counters(),expected,'new closed fixtures with no shifts must not enter the statistics');
+ const cached=await x.page('startsida','delegate');
+ assert.equal(cached.$('pastActivitiesTitle').textContent,'Avslutade (2)');
+ const scoped=await cached.w.DB.listPools({statsTracking:true});
+ assert.deepEqual(JSON.parse(JSON.stringify(scoped.map(p=>[p.id,p.tracksPlay]))),[[10,true],[20,false]]);
+ const normal=await cached.w.DB.listPools();
+ assert.equal(normal.find(p=>p.id===10).tracksPlay,false,'calendar read should not depend on the tracking lookup');
+ await lead.w.DB.updatePoolActive(20,false);  // Repeating the same status on a legacy row cannot mark it.
+ await lead.w.DB.updatePoolActive(10,false);  // Repeating a new closure is idempotent.
+ assert.deepEqual((await x.db.prepare('SELECT team_id,pool_id FROM pool_play_tracking').all()).results,[{team_id:18,pool_id:10}]);
+ assert.deepEqual(await counters(),expected);
+});
+
+test('if zero-shift tracking fails, do not persist a newly closed but unmarked pool',async t=>{
+ const x=await setup(t);
+ x.rows.splice(0);
+ await x.db.prepare('DROP TABLE pool_play_tracking').run();
+ const lead=await x.page('matchvy','user');await lead.close();
+ assert.match(lead.$('appError').textContent,/Poolspelet har inte avslutats/);
+ assert.equal(x.pool.Aktiv,true);assert.equal(x.writes.length,0);
+ const calendar=await x.page('startsida','delegate');
+ assert.equal(calendar.$('upcomingActivitiesTitle').textContent,'Kommande (1)');
+ const stats=await x.page('malvaktsstatistik','delegate',1,{allowError:true});
+ assert.match(stats.$('appError').textContent,/503/);
+ assert.deepEqual(shownStats(stats),[]);
 });
