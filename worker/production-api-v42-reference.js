@@ -228,10 +228,12 @@ var ShiftLock = class {
       }
       if (page > 100) throw new Error("F\xF6r m\xE5nga spelare");
       if (shifts.some((s) => s.players.some((x) => !valid.has(x)))) return reply({ ok: false, error: "Spelare tillh\xF6r inte laget" }, 403);
+      let shiftReadPages = 0;
       const getOld = /* @__PURE__ */ __name(async () => {
         const found = [];
         let p = 1;
         while (p <= 100) {
+          shiftReadPages++;
           const r = await fetch(`${base}${TABLES.bytesschema}/?user_field_names=true&page=${p}&size=200`, { headers: auth });
           if (!r.ok) throw new Error("Bytesschema kunde inte l\xE4sas");
           const d = await r.json();
@@ -254,7 +256,10 @@ var ShiftLock = class {
         return reply({ ok: false, error: "Matchen har redan genomf\xF6rda byten. Schemat f\xE5r inte \xE4ndras.", saved: old.length }, 409);
       const writeHeaders = { ...auth, "Content-Type": "application/json" };
       let written = 0;
-      const writeBatchSize = 5;
+      // The larger batch is opt-in. Keep the smaller batch when either
+      // scan already needed many pages; leave headroom for the final re-read.
+      const writeBatchSize = this.env.NSK_SHIFT_SAVE_BATCH_SIZE === '15' &&
+        page <= 4 && shiftReadPages <= 8 ? 15 : 5;
       for (let i = 0; i < shifts.length; i++) {
         const x = shifts[i], current = byNo.get(i + 1);
         if (same(current, x)) continue;
