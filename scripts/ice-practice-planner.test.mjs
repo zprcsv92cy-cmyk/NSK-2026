@@ -44,3 +44,27 @@ test('station swaps and substitutions preserve unrelated choices and a fixed tim
  const result=api.replaceExercise(moved,2,custom);assert.equal(result.exercises[2].source,'drawing');
  assert.notEqual(p.exercises[2].id,custom.id);assert.equal(result.stationTime,p.stationTime);
 });
+test('the text report distinguishes recognized, ambiguous and unsupported instructions',()=>{
+ const exact=api.interpretBrief('45 minuter för 16 U9-spelare, tre stationer, fokus på passningar.');
+ assert.deepEqual({...exact.values},{...input,stations:3});
+ assert.equal(exact.unparsed,'');assert.equal(exact.warnings.length,0);
+ const partial=api.interpretBrief('45 minuter, fyra stationer och fokus på passningar. Extra is vid sargen.');
+ assert.deepEqual({...partial.values},{minutes:45,focus:'pass'});
+ assert.match(partial.warnings.join(' '),/Stationer: ange 1–3/);
+ assert.match(partial.unparsed,/extra is vid sargen/);
+ const conflicting=api.interpretBrief('30 eller 45 minuter, U9 eller U10, två stationer, fokus på passningar och skott');
+ assert.deepEqual({...conflicting.values},{stations:2});
+ assert.equal(conflicting.warnings.length,3);
+ const negated=api.interpretBrief('45 minuter för 16 spelare utan skott och inte två stationer.');
+ assert.deepEqual({...negated.values},{minutes:45,players:16});
+ assert.match(negated.unparsed,/utan skott.*inte två stationer/);
+ const range=api.interpretBrief('45 minuter, 16–20 spelare och två eller tre stationer');
+ assert.deepEqual({...range.values},{minutes:45});
+ assert.match(range.warnings.join(' '),/Spelare: flera.*Stationer: flera/);
+});
+test('a change in any form field makes the proposal stale without changing the saved settings',()=>{
+ const p=api.recommend(input),form={...input,players:20,focus:'shoot'};
+ assert.deepEqual([...api.changedFields(p.settings,form)],['players','focus']);
+ assert.deepEqual({...p.settings},input);
+ assert.equal(api.changedFields(p.settings,input).length,0);
+});

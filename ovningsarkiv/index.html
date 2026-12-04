@@ -52,6 +52,13 @@ html[data-nsk-theme="arena"] body .archive-sources button[aria-pressed=true]{bac
 #iceSaved{list-style:none;padding:0}
 #iceStatus:not(:empty),#iceSaveStatus:not(:empty){margin-top:8px}
 @media(max-width:630px){.ice-exercises{grid-template-columns:1fr}}
+.ice-feedback{margin:8px 0;padding:10px;border:1px solid var(--arena-border,var(--line));border-radius:8px}
+.ice-feedback[hidden],#iceFormMismatch[hidden],#iceBriefKept[hidden],#iceBriefIssues[hidden]{display:none!important}
+.ice-feedback p,.ice-feedback ul{margin:5px 0;font-size:.86rem}
+.ice-feedback ul{padding-left:18px}
+.ice-mismatch{border-color:#dc9a39;background:#201b16}
+#iceFormMismatch{margin:8px 0;color:#ffcc7c;font-size:.86rem}
+
 
 .archive-filterline{display:grid}.archive-filterline>*{grid-area:1/1}.archive-filterline>.archive-status{justify-self:end;align-self:start;margin:11px 0 0;pointer-events:none}.archive-filter>summary{padding-right:7rem}
 .archive-search:has(.archive-filter[open]){position:static}
@@ -170,7 +177,8 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
 <main id="icePlannerPage" hidden>
 <header class="archive-top"><div><p class="archive-status">NSK Tränarassistent</p><h1>Bygg ispass</h1></div><div class="archive-quick"><a id="iceBack" class="nsk-action nsk-action--neutral" href="./">Till övningsarkivet</a></div></header>
 <section class="card ice-card" aria-label="Val för ispasset">
-<details class="ice-brief"><summary>Beskriv passet med egna ord</summary><label>Träningsbeskrivning<textarea id="iceBrief" maxlength="220" rows="2" placeholder="45 minuter för 16 U9-spelare, två stationer, fokus på passningar"></textarea></label><div class="ice-actions"><button type="button" id="iceBriefRead" class="nsk-action nsk-action--neutral">Läs in val</button></div></details>
+<details class="ice-brief"><summary>Beskriv passet med egna ord</summary><label>Träningsbeskrivning<textarea id="iceBrief" maxlength="220" rows="2" placeholder="45 minuter för 16 U9-spelare, två stationer, fokus på passningar"></textarea></label><div class="ice-actions"><button type="button" id="iceBriefRead" class="nsk-action nsk-action--neutral">Läs in val</button></div>
+<div id="iceBriefReport" class="ice-feedback" role="status" hidden><p id="iceBriefReadout"></p><p id="iceBriefKept"></p><ul id="iceBriefIssues"></ul></div></details>
 <form id="iceForm">
 <div class="ice-inputs">
 <label>Ålder<select id="iceAge"><option>TKH</option><option selected>U9</option><option>U10</option><option>U11</option><option>U12</option><option value="U13">U13–U16</option><option value="Junior">Junior/senior</option></select></label>
@@ -179,11 +187,17 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
 <label>Stationer<select id="iceStations"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
 <label>Fokus<select id="iceFocus"><option value="pass">Passningar</option><option value="skate">Skridskoåkning</option><option value="puck">Puckkontroll</option><option value="shoot">Skott</option><option value="game">Smålagsspel</option></select></label>
 </div>
+<p id="iceFormMismatch" role="status" hidden>Valen har ändrats. Det gamla förslaget ligger kvar längre ned.</p>
 <div class="ice-actions"><button type="submit" class="nsk-action nsk-action--primary">Föreslå ispass</button></div></form>
 <p id="iceStatus" class="archive-status" role="status" aria-live="polite"></p>
 </section>
 <section class="card ice-card" id="iceResult" aria-labelledby="iceResultHeading" hidden>
 <h2 id="iceResultHeading" tabindex="-1">Ditt ispass</h2><p id="icePlanSummary" class="ice-summary"></p><p id="iceRotation" class="ice-rotation"></p><p id="iceFocusHint" class="ice-rotation" hidden></p>
+<div id="iceMismatch" class="ice-feedback ice-mismatch" hidden>
+<strong>Valen har ändrats</strong><ul id="iceMismatchFields"></ul>
+<p>Det gamla förslaget är kvar. Skapa ett nytt innan du sparar, eller återställ formuläret till förslagets val.</p>
+<div class="ice-actions"><button id="iceMakeUpdated" type="button" class="nsk-action nsk-action--primary">Skapa nytt förslag</button><button id="iceUsePlanSettings" type="button" class="nsk-action nsk-action--neutral">Använd förslagets val</button></div>
+</div>
 <div id="iceExercises" class="ice-exercises"></div>
 <div class="ice-save"><label>Namn på ispasset<input id="iceTitle" maxlength="100"></label><button id="iceSave" type="button" class="nsk-action nsk-action--primary">Spara ispass</button></div>
 <p id="iceSaveStatus" class="archive-status" role="status" aria-live="polite"></p>
