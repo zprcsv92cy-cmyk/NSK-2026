@@ -670,7 +670,8 @@
       }
       updateImportButton(importMatches);
       $('trainingImportStatus').textContent=matchedSummary+countWarning+leaderNote+
-        (importMatches.length?'':' Inga namn matchade. Kontrollera bilden eller ange ett namn per rad.');
+        (importMatches.some(p=>p.kind!=='leader')?' Kontrollera namnen och tryck Importera. Tidigare närvaro är inte ändrad.':
+          importMatches.length?' Inga deltagare att lägga till i träningsplaneringen.':' Inga namn matchade. Kontrollera bilden eller ange ett namn per rad.');
     });
     $('trainingHall').addEventListener('change',()=>{
       trainingHall=$('trainingHall').value;

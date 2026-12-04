@@ -449,3 +449,19 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
   padding-bottom:env(safe-area-inset-bottom,0px)!important;
  }
 }
+
+/* Pilot: consistent hand-off from the calendar to training or a match. */
+@media screen {
+ html[data-nsk-theme="arena"] body .nsk-calendar-next{padding:clamp(14px,4vw,20px);background:#172a43;border-color:#426489}
+ .nsk-calendar-next .nsk-calendar-next-label{margin:0;color:#ccdef4;font-size:.81rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+ .nsk-calendar-next h2{margin:.35em 0;line-height:1.18}
+ .nsk-calendar-next #calendarNextDetails{margin:0 0 12px;color:#e3edf8}
+ .nsk-calendar-next a{min-height:44px}
+ #trainingImportStatus.nsk-import-receipt:not(:empty){border-radius:9px;padding:10px 12px;background:#1a2e47;color:#ecf5ff;font-size:.94rem;line-height:1.42;margin:0}
+ #trainingImportStatus.nsk-import-receipt:empty{display:none}
+ html[data-nsk-theme="arena"] .matchview-wrap .v726-next-panel{border-inline-start:4px solid #88b8ef}
+ html[data-nsk-theme="arena"] .matchview-wrap .coach-panel-next-big{font-size:clamp(1.02rem,3.8vw,1.3rem);line-height:1.32}
+ .matchview-wrap :is(#currentPlayers,#nextPlayers){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
+ .matchview-wrap .nsk-shift-player{min-width:0;overflow-wrap:anywhere}
+}
+@media print{#calendarNextActivity{display:none!important}.nsk-shift-player{display:block}}
