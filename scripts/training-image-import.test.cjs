@@ -273,3 +273,11 @@ test('team switch after reading invalidates import and write failure is never re
  await disrupted.fire('trainingImportApply');
  assert.match(disrupted.node('trainingImportStatus').textContent,/inte bekräftad/);
 });
+
+test('shirt-color picker has short mobile labels and retains all settings and the default',()=>{
+ const picker=html.match(/<select id="trainingShirtColorCount">([\s\S]*?)<\/select>/);
+ assert.ok(picker);
+ const values=[...picker[1].matchAll(/<option value="([2-6])"( selected)?>([^<]+)<\/option>/g)];
+ assert.deepEqual(values.map(([,value,,label])=>[value,label]),['2','3','4','5','6'].map(n=>[n,n+' färger']));
+ assert.deepEqual(values.filter(([, ,selected])=>selected).map(([,value])=>value),['3']);
+});
