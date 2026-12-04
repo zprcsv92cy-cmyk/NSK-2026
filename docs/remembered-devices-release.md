@@ -1,0 +1,7 @@
+# Remembered sign-in rollout
+
+- The browser stores only an opaque device credential in a first-party Secure/HttpOnly/SameSite=Strict cookie. The ordinary access token remains in tab session storage. The cookie expires after 14 days; the database additionally expires a device after seven days without restoration.
+- The Pages Function accepts only the configured app origin and relays the single remembered-device endpoint. Use the same application origin for the login and restored session. Do not enable generic credentialed CORS.
+- Apply `migrations/20261204_remembered_devices.sql` before setting `NSK_REMEMBER_DEVICE_SCHEMA=true` on the auth Worker. Keep this schema flag enabled during a rollback. Set `NSK_REMEMBER_DEVICE=true` only after verifying the isolated browser test. A disabled feature is not advertised on the login form.
+- Preserve the existing D1, Cloudflare Pages origin flag, push secret/binding, observability and deployment settings. Access tokens issued earlier on remembered devices still require password for user/grant changes if enrollment is disabled. To terminate all remembered access in an emergency, atomically revoke mapped auth sessions and mark remembered devices revoked before rolling back the auth source.
+- Validate clean browser storage, unchecked login, application reopen, device list and remote revocation, password change, and the administration prompt. Use only a synthetic account or isolated database. Do not log cookies or authorization headers.

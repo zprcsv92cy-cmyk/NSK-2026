@@ -1,3 +1,4 @@
+import {handleRememberedDevice,rememberedAccess} from './remembered-devices.js';
 import {handleTeamChatPush,sendTeamChatPush} from './team-chat-push.js';
 import {handleTeamChat} from './team-chat.js';
 import {handleNavigationPreferences} from './navigation-preferences.js';
@@ -58,6 +59,13 @@ async function identity(db, request) {
 export async function handleTeamAuth(request, env, ctx) {
   if (!env.AUTH_DB) return json({ error: 'Autentisering är inte konfigurerad' }, 503);
   const url = new URL(request.url), path = url.pathname, db = env.AUTH_DB;
+  if(path==='/api/auth/remember-session')return handleRememberedDevice(request,env,{bearer,sha256,newToken,identity});
+  if((env.NSK_REMEMBER_DEVICE_SCHEMA==='true'||env.NSK_REMEMBER_DEVICE==='true')&&request.method!=='GET'&&
+      (/^\/api\/auth\/users(?:\/|$)/.test(path)||path==='/api/auth/team-members')){
+    const token=bearer(request);
+    if(token&&await rememberedAccess(db,await sha256(token)))
+      return json({error:'Logga in igen med lösenord innan du ändrar användare eller behörigheter.',code:'reauth_required'},403);
+  }
   // The designated head administrator may not be removed or restricted through account management.
   const protectedRoute=/^\/api\/auth\/users\/([a-f0-9-]{36})(?:\/(permissions|status|password-token|send-link|setup-token))?$/.exec(path);
   if(protectedRoute?.[1]===PRIMARY_ADMIN_ID&&['POST','PUT','PATCH','DELETE'].includes(request.method)){

@@ -7,6 +7,14 @@
  async function api(path,method='GET',body){
   const response=await fetch(base+path,{method,credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+window.Auth.getToken(),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   const data=await response.json().catch(()=>({}));
+  if(data.code==='reauth_required'){
+   const login=new URL('../startsida/login/',location.origin+'/anvandare/');
+   login.searchParams.set('reauth','1');login.searchParams.set('next',location.pathname+location.search);
+   const area=$('status');
+   setTimeout(()=>{
+    const link=document.createElement('a');link.href=login.href;link.textContent='Logga in igen';area.append(' ',link);
+   },0);
+  }
   if(!response.ok)throw Error(data.error||'Åtgärden misslyckades. Kontrollera anslutningen och försök igen.');return data;
  }
  function choices(root,grants){

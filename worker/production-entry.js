@@ -3,7 +3,7 @@ import { handleTeamAuth } from './team-auth.js';
 import { handleActivation } from './account-activation.js';
 import {handleAccountRecovery} from './account-recovery.js';
 
-const allowed = new Map([['/api/auth/team-chat-push','GET,POST,DELETE'],['/api/auth/team-chat','GET,POST'],['/api/auth/navigation','GET,PUT'],['/api/auth/login','POST'],['/api/auth/logout','POST'],['/api/auth/me','GET'],['/api/auth/feature-access','GET'],['/api/auth/integration/access','GET'],['/api/auth/activate','POST'],['/api/auth/users','GET,POST'],['/api/auth/users/email-check','POST'],['/api/auth/team-members','GET,PUT,DELETE'],['/api/auth/account-options','GET'],['/api/auth/forgot-password','POST'],['/api/auth/reset-password','POST'],['/api/auth/change-password','POST']]);
+const allowed = new Map([['/api/auth/remember-session','GET,POST'],['/api/auth/team-chat-push','GET,POST,DELETE'],['/api/auth/team-chat','GET,POST'],['/api/auth/navigation','GET,PUT'],['/api/auth/login','POST'],['/api/auth/logout','POST'],['/api/auth/me','GET'],['/api/auth/feature-access','GET'],['/api/auth/integration/access','GET'],['/api/auth/activate','POST'],['/api/auth/users','GET,POST'],['/api/auth/users/email-check','POST'],['/api/auth/team-members','GET,PUT,DELETE'],['/api/auth/account-options','GET'],['/api/auth/forgot-password','POST'],['/api/auth/reset-password','POST'],['/api/auth/change-password','POST']]);
 const productionAuth = {
   async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;

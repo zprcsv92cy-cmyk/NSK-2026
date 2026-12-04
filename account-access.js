@@ -14,10 +14,14 @@
   return target.href;
  }
  if($('loginForm')){
-  let busy=false;window.Auth.init().then(actor=>{if(actor)location.replace(destination());}).catch(()=>{});
+  const reauth=new URLSearchParams(location.search).get('reauth')==='1';
+  let busy=false;
+  if(!reauth)window.Auth.init().then(actor=>{if(actor&&!busy)location.replace(destination());}).catch(()=>{});
+  if(reauth)$('message').textContent='Logga in igen med lösenord för att ändra användare eller behörigheter.';
+  if($('rememberDeviceLabel')&&window.Auth.canRemember)window.Auth.canRemember().then(available=>{$('rememberDeviceLabel').hidden=!available;});
   $('loginForm').addEventListener('submit',async event=>{
    event.preventDefault();if(busy)return;busy=true;$('submitButton').disabled=true;$('message').textContent='Loggar in…';
-   try{await window.Auth.login($('email').value.trim(),$('password').value);location.replace(destination());}
+   try{await window.Auth.login($('email').value.trim(),$('password').value,$('rememberDevice')?.checked===true);location.replace(destination());}
    catch(error){$('message').textContent=error.message||'Inloggningen misslyckades';}
    finally{$('password').value='';busy=false;$('submitButton').disabled=false;}
   });
