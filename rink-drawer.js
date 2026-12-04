@@ -466,6 +466,10 @@
   }
   if(textPreview){
    const overlay=el('g',{'data-editor-ui':'text-preview','pointer-events':'none'},s);
+   if(textPreview.kind==='edit'){
+    const original=el('g',{opacity:.24,'data-editor-ui':'edit-original'},overlay);
+    for(const m of marks)if(textPreview.ids.has(m.id))draw(m,original);
+   }
    for(const m of textPreview.marks)draw(m,overlay);
    return;
   }
@@ -768,17 +772,49 @@
    showTextFeedback(result.warnings.join(' / ')||'Ingen ritning skapades. Prova: En spelare i mittcirkeln.');
    return;
   }
-  if(tidyPreview)cancelTidyPreview(false);
-  textPreview={base:snapshot(),text,marks:previewMarks};
   const message='Förhandsvisning. Använd förslaget för att ersätta ritningen. Ångra återställer originalet.';
-  $('rinkTextPreviewStatus').textContent=message+(result.warnings.length?' Förtydliga: '+result.warnings.join(' / '):'');
+  showAssistantPreview({kind:'create',text,marks:previewMarks},message+(result.warnings.length?' Förtydliga: '+result.warnings.join(' / '):''));
+ }
+ function editFeedback(message=''){
+  const node=$('rinkEditFeedback');node.textContent=message;node.hidden=!message;announce(message);
+ }
+ function editFromCommand(){
+  stopDictation();editFeedback();
+  const text=$('rinkEditCommand').value.trim(),parser=window.NskRinkEditCommands;
+  if(!text){editFeedback('Skriv vad du vill ändra, till exempel ”Flytta vänstra ledet närmare sargen”.');return;}
+  if(!parser){editFeedback('Ritassistenten kunde inte laddas. Uppdatera sidan.');return;}
+  const result=parser.parse(text,marks,selectedId);
+  if(!result.ok){editFeedback(result.message);return;}
+  const ids=new Set(result.ids),next=JSON.parse(snapshot()),moving=next.filter(m=>ids.has(m.id));
+  moveMarks(moving,result.dx,result.dy);
+  if(moving.every(m=>{
+   const original=marks.find(before=>before.id===m.id);return Math.hypot(m.x-original.x,m.y-original.y)<1;
+  })){editFeedback('Ledet kunde inte flyttas längre åt det hållet. Prova åt ett annat håll.');return;}
+  showAssistantPreview({kind:'edit',text,marks:next,ids},
+   'Bara spelarledet flyttas ('+moving.length+' spelare). Den tidigare platsen visas svagt. Åkvägar, passningar och andra objekt är oförändrade.');
+ }
+ function assistantInput(kind){return $(kind==='edit'?'rinkEditCommand':'rinkDescription');}
+ function setAssistantMode(kind,focus=true){
+  const edit=kind==='edit';
+  stopDictation();
+  $('rinkCreateMode').setAttribute('aria-pressed',String(!edit));
+  $('rinkEditMode').setAttribute('aria-pressed',String(edit));
+  $('rinkCreatePanel').hidden=edit;$('rinkEditPanel').hidden=!edit;
+  if(focus)assistantInput(kind).focus();
+ }
+ function showAssistantPreview(proposal,message){
+  if(tidyPreview)cancelTidyPreview(false);
+  textPreview={base:snapshot(),...proposal};
+  $('rinkTextApply').textContent=proposal.kind==='edit'?'Använd ändringen':'Använd förslaget';
+  $('rinkTextCancel').textContent=proposal.kind==='edit'?'Tillbaka till kommandot':'Tillbaka till beskrivningen';
+  $('rinkTextPreviewStatus').textContent=message;
   $('rinkSettings').open=false;$('rinkSettings').hidden=true;$('rinkTextPreview').hidden=false;
   document.body.classList.add('rink-text-previewing');
   try{render();}
   catch(error){
    console.error('Kunde inte rita förhandsvisningen',error);
    clearTextPreview();showDrawingSettings();$('rinkTextPanel').open=true;
-   showTextFeedback('Förhandsvisningen kunde inte visas. Uppdatera sidan och försök igen.');
+   (proposal.kind==='edit'?editFeedback:showTextFeedback)('Förhandsvisningen kunde inte visas. Uppdatera sidan och försök igen.');
    return;
   }
   announce(message);
@@ -790,13 +826,15 @@
  }
  function cancelTextPreview(){
   if(!textPreview)return;
-  clearTextPreview();render();showDrawingSettings();$('rinkTextPanel').open=true;$('rinkDescription').focus();
+  const kind=textPreview.kind;
+  clearTextPreview();render();showDrawingSettings();$('rinkTextPanel').open=true;setAssistantMode(kind);
  }
  function applyTextPreview(){
   if(!textPreview)return;
   const proposal=textPreview;
-  if(snapshot()!==proposal.base||$('rinkDescription').value.trim()!==proposal.text){cancelTextPreview();announce('Övningen ändrades. Förhandsvisa ritningen igen.');return;}
-  clearTextPreview();remember();marks=proposal.marks;selectedId=null;render();saveDraft();announce(marks.length+' objekt i ritningen.');
+  if(snapshot()!==proposal.base||assistantInput(proposal.kind).value.trim()!==proposal.text){cancelTextPreview();announce('Övningen ändrades. Förhandsvisa ritningen igen.');return;}
+  clearTextPreview();remember();marks=proposal.marks;selectedId=proposal.kind==='edit'?[...proposal.ids][0]:null;render();saveDraft();
+  announce(proposal.kind==='edit'?'Spelarledet flyttades. Ångra återställer placeringen.':marks.length+' objekt i ritningen.');
  }
  function finishDictation(status){
   clearTimeout(dictationTimeout);
@@ -950,12 +988,16 @@
   $('rinkOpenAssistant').onclick=()=>{
    if(textPreview){cancelTextPreview();return;}
    if(tidyPreview)cancelTidyPreview();
-   showDrawingSettings();$('rinkTextPanel').open=true;$('rinkDescription').focus();
+   showDrawingSettings();$('rinkTextPanel').open=true;setAssistantMode($('rinkEditPanel').hidden?'create':'edit');
   };
   $('rinkCloseSettings').onclick=()=>{stopDictation();$('rinkSettings').hidden=true;$('rinkSettings').open=false;$('rinkStage').scrollIntoView?.({block:'start',behavior:'instant'});};
   $('rinkLoad').onclick=()=>{const saved=readStored(SAVED);if(!saved){announce('Ingen sparad övning finns på denna enhet.');return;}if(marks.length&&JSON.stringify(record())!==JSON.stringify(saved)&&!confirm('Ersätt utkastet med senaste sparade övningen?'))return;applyRecord(saved);saveDraft();closeMenus();announce('Senaste sparade övningen öppnad.');};
   $('rinkExport').onclick=exportImage;$('rinkFromText').onclick=drawFromText;
   $('rinkTextApply').onclick=applyTextPreview;$('rinkTextCancel').onclick=cancelTextPreview;
+  $('rinkCreateMode').onclick=()=>setAssistantMode('create');
+  $('rinkEditMode').onclick=()=>setAssistantMode('edit');
+  $('rinkEditPreview').onclick=editFromCommand;
+  $('rinkEditExample').onclick=()=>{$('rinkEditCommand').value='Flytta vänstra ledet närmare sargen';editFeedback();$('rinkEditCommand').focus();};
   setupDictation();
   for(const id of ['rinkSettings','rinkTextPanel'])$(id).addEventListener('toggle',event=>{if(!event.currentTarget.open)stopDictation();});
   $('rinkTextExample').onclick=()=>{$('rinkDescription').value='En spelare i mittcirkeln. Åk framåt. Sväng vänster. Åk bakåt. En kon vid höger tekningspunkt i anfallszon. En målvakt i varje mål. Passning från övre vänstra hörnet till slottet i anfallszon.';saveDraft();};

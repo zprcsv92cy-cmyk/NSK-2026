@@ -55,6 +55,12 @@ body.rink-gesturing .draw-selection,body.rink-gesturing .draw-status{visibility:
 .draw-text-panel>summary{min-height:44px;line-height:44px;cursor:pointer}
 .draw-text-panel textarea{width:100%;margin:8px 0}
 .draw-text-actions{display:flex;gap:8px;flex-wrap:wrap}
+.draw-assistant-modes{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.draw-assistant-modes button{min-height:44px;margin:0}
+html[data-nsk-theme="arena"] body .draw-assistant-modes button[aria-pressed=true]{background:#492132;color:#fff;border-color:#e65371;box-shadow:inset 0 -3px 0 #e65371}
+#rinkEditPanel[hidden],#rinkCreatePanel[hidden]{display:none!important}
+#rinkEditCommand{box-sizing:border-box;font-size:16px}
+
 .draw-note{font-size:.82rem;line-height:1.5;color:var(--muted)}
 .draw-categories{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px;margin:0 0 12px;padding:10px;border:1px solid var(--line);border-radius:10px}
 .draw-settings .draw-categories label{display:flex;align-items:center;gap:9px;min-height:44px}

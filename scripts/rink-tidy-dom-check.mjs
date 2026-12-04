@@ -13,7 +13,7 @@ w.webkitSpeechRecognition=class {
 };
 const original=[{id:'r',type:'curve',x:100,y:100,color:'#111827',motion:'forward',points:[{x:100,y:100},{x:120,y:102},{x:140,y:99},{x:160,y:101},{x:180,y:100}]},{id:'g1',type:'goal',x:240,y:78,color:'#b11226',angle:0},{id:'g2',type:'goal',x:240,y:786,color:'#b11226',angle:180}];
 w.localStorage.setItem('nsk_rink_draft_v2',JSON.stringify({marks:original}));
-for(const p of ['rink-route-planner.js','rink-text-parser.js','rink-drawer.js'])w.eval(fs.readFileSync(new URL(p,root),'utf8'));
+for(const p of ['rink-route-planner.js','rink-text-parser.js','rink-edit-commands.js','rink-drawer.js'])w.eval(fs.readFileSync(new URL(p,root),'utf8'));
 await new Promise(r=>w.document.addEventListener('DOMContentLoaded',r));
 const $=id=>w.document.getElementById(id);
 $('rinkSymbolsMenu').open=true;
