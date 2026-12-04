@@ -125,7 +125,10 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
 .drill-card{padding:10px;border:1px solid var(--line,#52607a);border-radius:14px}
 .drill-card summary{display:grid;grid-template-columns:74px minmax(0,1fr);align-items:center;gap:12px;cursor:pointer;list-style:none;padding:0}
 .drill-card summary::-webkit-details-marker{display:none}
-.drill-card summary svg{width:74px;height:auto;display:block}
+.drill-card summary svg{width:74px;height:85px;display:block}
+.drill-sketch{margin:12px 0 8px;padding:8px;background:#dcebf7;border-radius:10px;text-align:center;color:#111827}
+.drill-sketch svg{display:block;width:100%;height:220px}
+.drill-sketch figcaption{font-size:.76rem;margin:6px 0 0}
 .drill-card summary strong,.drill-card summary small{display:block}
 .drill-card summary small{margin-top:3px}
 .drill-card .drill-expand::after{content:"Visa upplägg ▾"}
@@ -165,7 +168,7 @@ html[data-nsk-theme="arena"] body #exerciseDrawingsOnly[aria-pressed=true]{backg
 <section class="archive-section" id="drillTemplateSection" aria-labelledby="drillTemplateTitle" hidden>
 <h2 id="drillTemplateTitle">Redigerbara övningar</h2>
 <div class="drill-filters" aria-label="Hitta en mall som passar">
-<label>Nivå<select id="drillAge"><option value="">Alla</option><option>U9</option><option>U10</option><option>U11</option><option>U12</option></select></label>
+<label>Nivå<select id="drillAge"><option value="">Alla</option><option>TKH</option><option>U9</option><option>U10</option><option>U11</option><option>U12</option><option value="U13">U13–U16</option></select></label>
 <label>Per station<input id="drillPlayers" type="number" inputmode="numeric" min="1" max="40" placeholder="Antal" aria-label="Spelare per station"></label>
 <label>Isyta<select id="drillIce"><option value="">Valfri</option><option value="quarter">Kvartsis</option><option value="half">Halvis</option><option value="full">Helis</option></select></label>
 </div>

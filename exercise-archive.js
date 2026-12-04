@@ -269,7 +269,7 @@
     const params=new URLSearchParams({niva:$('drillAge').value,grupp:$('drillPlayers').value,isyta:$('drillIce').value});
     const filters=api.filters(params);
     const root=$('drillTemplateList'),open=new Set([...root.children].filter(card=>card.open).map(card=>card.dataset.drill));
-    const entries=api.entries.filter(e=>api.matches(e,filters)&&match({...e,age:'U9-U12'}));
+    const entries=api.entries.filter(e=>api.matches(e,filters)&&match({...e,age:api.archiveAge(e)}));
     $('drillTemplateStatus').textContent=entries.length
       ?entries.length+' '+(entries.length===1?'mall':'mallar')+' · Antalet gäller en övningsgrupp.'
       :'Inga redigerbara mallar passar valen. Övriga övningar visas nedan.';
@@ -277,17 +277,24 @@
       const card=text('details','','drill-card');card.dataset.drill=entry.id;card.open=open.has(entry.id);
       const summary=text('summary',''),body=text('span','');
       body.append(text('strong',entry.title),text('small',entry.style+' · '+entry.minutes+' min'),
-        text('small',entry.min+'–'+entry.max+' spelare · '+api.iceLabel(entry.ice)),
+        text('small',api.ageSpan(entry)+' · '+entry.min+'–'+entry.max+' spelare'),
+        text('small',api.iceLabel(entry.ice)),
         text('small','','drill-expand archive-status'));
-      summary.append(api.diagram(entry),body);card.append(summary);
-      for(const info of [entry.description,'Material: '+entry.equipment,'Tränartips: '+entry.coaching,'Variation: '+entry.variation])card.append(text('p',info));
+      summary.append(api.diagram(entry,true),body);card.append(summary);
       const q=api.query(filters);
       q.set('mall',entry.id);
       const links=text('div','','archive-actions'),edit=text('a','Redigera kopia','nsk-action nsk-action--primary');
       edit.href='../ritverktyg/?'+q;
       q.set('visa','ispass');
       const use=text('a','Till Bygg ispass','nsk-action nsk-action--neutral');use.href='?'+q;
-      links.append(edit,use);card.append(links);return card;
+      links.append(edit,use);card.append(links);
+      const sketch=text('figure','','drill-sketch'),kinds=new Set(entry.marks.map(m=>m.type));
+      const legend=[kinds.has('curve')?'Heldragen: åkning':'',kinds.has('pass')?'Streckad: passning':'',kinds.has('shot')?'Röd pil: skott':''].filter(Boolean).join(' · ');
+      sketch.append(api.diagram(entry));
+      sketch.append(text('figcaption',legend||'Startpositioner. Spelarna väljer vägen.'));
+      card.append(sketch);
+      for(const info of [entry.description,'Material: '+entry.equipment,'Tränartips: '+entry.coaching,'Variation: '+entry.variation])card.append(text('p',info));
+      return card;
     }));
     return entries.length;
   }

@@ -220,7 +220,7 @@
     current.groups.map((count,i)=>({index:i+1,count,label:current.settings.stations===1?'Huvudövning':'Station '+(i+1)}));
    const fits=eligibleSlots.filter(slot=>catalog.matches(template,{age,players:slot.count}));
    const slot=fits.find(s=>current.exercises[s.index]?.id===pending.id)||fits[0];
-   if(!slot)throw Error(template.title+' passar U9–U12 och '+template.min+'–'+template.max+' spelare '+(template.phase==='finish'?'i avslutet':'per station')+'. Ändra passets val eller föreslå ett nytt pass.');
+   if(!slot)throw Error(template.title+' passar '+catalog.ageSpan(template)+' och '+template.min+'–'+template.max+' spelare '+(template.phase==='finish'?'i avslutet':'per station')+'. Ändra passets val eller föreslå ett nytt pass.');
    return {next:replaceExercise(current,slot.index,pending),label:slot.label};
   }
   function showSelected(){
@@ -259,6 +259,7 @@
     const heading=node('h3',labels[index]+' · '+(main?(settings.stations===1?stationTime+' min':rounds.join(' / ')+' min per grupp'):((index===0?warmTime:gameTime)+' min')));
     card.append(heading,node('p',exercise.title,'ice-exercise-title'));
     if(exercise.description)card.append(node('p',exercise.description,'ice-exercise-note'));
+    if(catalog?.iceLabel(exercise.ice))card.append(node('p','Isyta: '+catalog.iceLabel(exercise.ice),'ice-exercise-note'));
     if(exercise.equipment)card.append(node('p','Material: '+exercise.equipment,'ice-exercise-note'));
     const controls=node('div','','ice-actions');
     const label=node('label','Byt övning');
