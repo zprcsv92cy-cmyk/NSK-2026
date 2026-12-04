@@ -385,6 +385,9 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
  html[data-nsk-theme="arena"] .matchview-wrap .v726-coach-card{padding:clamp(12px,3vw,18px)}
  html[data-nsk-theme="arena"] .matchview-wrap .coach-big-title{margin:0 0 8px;line-height:1.15}
  html[data-nsk-theme="arena"] .matchview-wrap .coach-match-info{margin:0 0 12px;line-height:1.35;overflow-wrap:anywhere}
+ html[data-nsk-theme="arena"] .matchview-wrap .match-connection-status{margin:0 0 8px;color:#c5d6e8;font-size:.82rem;line-height:1.35;overflow-wrap:anywhere}
+ html[data-nsk-theme="arena"] .matchview-wrap .match-connection-status:empty{display:none}
+ html[data-nsk-theme="arena"] .matchview-wrap .match-connection-status[data-state="stale"]{border:1px solid #a87a31;border-radius:8px;padding:7px 9px;background:#302616;color:#ffdea3;font-weight:600}
  html[data-nsk-theme="arena"] .matchview-wrap .coach-byte-meta-box{margin:10px 0 6px;padding:8px 10px}
  html[data-nsk-theme="arena"] .matchview-wrap .v726-now-panel{margin:0 0 12px;padding:14px;border-inline-start:4px solid #6cc5a4;background:#1a333b}
  html[data-nsk-theme="arena"] .matchview-wrap .v726-now-panel .coach-panel-label{color:#b4edda}

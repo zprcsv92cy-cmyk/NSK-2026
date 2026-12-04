@@ -2870,6 +2870,16 @@ window.NSK2App = (() => {
     return {shifts,config,pool};
   }
 
+  function setMatchSyncState(data, state) {
+    const status=byId('matchConnectionStatus');
+    if(!status)return;
+    const message=state==='synced'?'Synkad':data.rows.length
+      ? 'Ingen kontakt. Visar senast bekräftade byte.'
+      : 'Ingen kontakt. Kan inte hämta matchläget.';
+    if(status.dataset.state!==state)status.dataset.state=state;
+    if(status.textContent!==message)status.textContent=message;
+  }
+
   function applyCoachMatchSnapshot(data, {shifts,config,pool}) {
     data.rows=shifts;
     data.closed=pool?.active===false;
@@ -2888,6 +2898,7 @@ window.NSK2App = (() => {
     matchCurrentShiftIndex=pending===-1?Math.max(0,shifts.length-1):pending;
     rememberMatchShift();
     paintCoachMatchView();
+    setMatchSyncState(data,'synced');
   }
 
   function paintCoachMatchView() {
@@ -2984,6 +2995,7 @@ window.NSK2App = (() => {
     matchCurrentShiftIndex = firstPending === -1 ? Math.max(0, matchvyCache.rows.length - 1) : firstPending;
     rememberMatchShift();
     paintCoachMatchView();
+    setMatchSyncState(matchvyCache,'synced');
     if (!window.__nskMatchSyncBound) {
       window.__nskMatchSyncBound = true;
       let lastResumeRefresh = -Infinity;
@@ -2998,12 +3010,14 @@ window.NSK2App = (() => {
         }
         matchvyRefreshing = true;
         const data=matchvyCache,version=matchvyWriteVersion,token=window.Auth?.getToken?.();
+        const current=()=>matchvyCache===data&&!matchvySaving&&version===matchvyWriteVersion&&token===window.Auth?.getToken?.();
         try {
           const snapshot=await readCoachMatchSnapshot(poolId,lagNo,matchNo);
-          if (matchvyCache!==data||matchvySaving||version!==matchvyWriteVersion||token!==window.Auth?.getToken?.())return;
+          if(!current())return;
           applyCoachMatchSnapshot(data,snapshot);
         } catch (err) {
           if (reason === 'resume') lastResumeRefresh = -Infinity;
+          if(current())setMatchSyncState(data,'stale');
           console.warn("Kunde inte synkronisera Matchvy", err);
         }
         finally { matchvyRefreshing = false; }
@@ -3072,7 +3086,10 @@ window.NSK2App = (() => {
           const snapshot=await readCoachMatchSnapshot(poolId,lagNo,matchNo);
           if(current())applyCoachMatchSnapshot(data,snapshot);
         }catch{
-          if(current())setText('matchSaveStatus','Byte '+row.shift_no+' kunde inte bekräftas. Kontrollerar igen när anslutningen fungerar.');
+          if(current()){
+            setMatchSyncState(data,'stale');
+            setText('matchSaveStatus','Byte '+row.shift_no+' kunde inte bekräftas. Kontrollerar igen när anslutningen fungerar.');
+          }
         }
       }finally{
         matchvySaving=false;

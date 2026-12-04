@@ -125,6 +125,16 @@ test('a refresh started before an acknowledged write cannot temporarily undo the
  assert.match(p.step(),/2 av 3/);assert.equal(x.stored[0].Genomfört,true);
 });
 
+test('a stale network failure before a confirmed save does not claim the current match is offline',async t=>{
+ const x=await setup(t);let fail;
+ const a=await x.page('leader-a',undefined,undefined,()=>new Promise((_resolve,reject)=>{fail=reject}));
+ const pending=a.refresh();await waitFor(()=>fail);
+ a.click();await waitFor(()=>a.step().includes('2 av 3'));
+ fail(TypeError('Synthetic older failure'));await pending;
+ assert.equal(a.$('matchConnectionStatus').textContent,'Synkad');
+ assert.equal(x.writes.length,1);
+});
+
 test('opposite shift commands from two leaders are serialized but the last command wins',async t=>{
  const x=await setup(t);
  const stale=await x.page('leader-a');
@@ -181,4 +191,31 @@ test('two leaders converge on the same shift after one loses its connection foll
  assert.deepEqual(x.writes,[{id:101,Genomfört:true},{id:102,Genomfört:true}]);
  assert.equal(x.requests.length,2,'reconnect verifies by reading only');
  assert.equal(x.stored.length,3);assert.equal(x.stored[2].Genomfört,false);
+});
+
+test('a passive leader keeps the last confirmed shift and shows Synkad only after a fresh read',async t=>{
+ const x=await setup(t);let online=false,release;
+ const a=await x.page('leader-a');
+ const b=await x.page('leader-b',undefined,undefined,state=>{
+  if(!online)throw TypeError('Synthetic offline');
+  return new Promise(resolve=>{release=()=>resolve(state)});
+ });
+ const badge=()=>b.$('matchConnectionStatus').textContent;
+ assert.equal(badge(),'Synkad');
+ await b.refresh();
+ assert.equal(badge(),'Ingen kontakt. Visar senast bekräftade byte.');
+ assert.equal(b.$('matchConnectionStatus').dataset.state,'stale');
+ assert.equal(a.$('matchConnectionStatus').textContent,'Synkad');
+ assert.match(b.step(),/1 av 3/);
+ a.click();await waitFor(()=>a.step().includes('2 av 3'));
+ assert.equal(x.writes.length,1);
+ online=true;const resync=b.refresh();await waitFor(()=>release);
+ assert.equal(badge(),'Ingen kontakt. Visar senast bekräftade byte.','connecting is not the same as synced');
+ assert.match(b.step(),/1 av 3/);
+ release();await resync;
+ assert.match(b.step(),/2 av 3/);
+ assert.equal(badge(),'Synkad');
+ assert.equal(b.$('matchConnectionStatus').dataset.state,'synced');
+ assert.deepEqual(x.writes,[{id:101,Genomfört:true}]);
+ assert.equal(x.requests.length,1,'status and reconnect must not write');
 });

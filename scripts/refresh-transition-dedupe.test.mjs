@@ -47,7 +47,7 @@ function fixture(){
     document:{hidden:false,addEventListener:(type,fn)=>docEvents.set(type,fn)},
     performance:{now:()=>now},matchvyCache,matchvySaving:false,matchvyRefreshing:false,matchCurrentShiftIndex:0,matchvyWriteVersion:0,matchvyUnconfirmed:null,
     poolId:'15',lagNo:'1',matchNo:'3',rememberMatchShift(){},paintCoachMatchView(){painted++;},
-    console:{warn(){}},
+    byId:()=>null,console:{warn(){}},
     DB:{async getMatchViewSnapshot(...args){reads.push({args:args.slice(0,3),now,timeoutMs:args[3]?.timeoutMs});if(fail)throw Error('offline');return {shifts:[{done:true}],config:{},pool:{active:true}};}}
   };
   vm.runInNewContext(slice(app,'  async function readCoachMatchSnapshot(', '  function paintCoachMatchView(')+slice(app,'    if (!window.__nskMatchSyncBound) {',"    byId('finishWholePool').onclick="),context);
