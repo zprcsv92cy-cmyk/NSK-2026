@@ -29,3 +29,10 @@ Branch: `feat/profile-photos-20261031`. No production roster, cards, grants or p
 5. On a physical iPhone, verify camera, library, portrait/landscape orientation, replace/remove, small-width layout, and a second signed-in user's refresh. Use synthetic photos/persons in the isolated environment.
 
 No production migration or publication is performed by this change's test workflow. Reverting the frontend/API leaves the photo table intact and does not alter existing cards.
+
+## Trainer gallery (additive, 2026-12-04)
+
+- Apply `20261204_coach_photo_gallery.sql` once **after** the original profile-photo migration, to the private D1 database for the chosen environment. It adds a nullable column without rewriting the existing photo or revision. The deployed original worker can still read normal profile photos.
+- Deploy the API worker with `worker/person-photos-api.js`, then publish the frontend. The existing grant (`photos:manage`) and team checks apply to all gallery reads/writes. No auth worker update or new permissions are required for the gallery. Without the updated API or migration, the coach card reports that the gallery is unavailable; the existing profile and player functions continue.
+- Trainer cards display up to six photos. The first upload becomes the profile if none exists. The selected profile is the only one read by the roster. Choosing another preserves the previous profile in the gallery. Choose a different profile before deleting the active photo when other photos exist. Player cards retain their single photo.
+- Run the photo API/client tests and optional DOM check above. Validate image library, camera and viewer interactions on a physical iPhone against the isolated test environment; the DOM test does not exercise iOS photo permissions or format support. Validate the new SQL migration and Worker against isolated D1 before any production rollout.

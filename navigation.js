@@ -193,7 +193,7 @@
     // sizing; fixed inner bodies can be clipped a second time by iOS.
     if(window.NSKShellHost)return;
     const nativeForm=document.documentElement.dataset?.nskNativeForm==='true';
-    let frame=0,lastChatDoc=null;
+    let frame=0,lastChatDoc=null,previousKeyboard=false;
     const idleHeightByWidth=new Map();
     const sync=()=>{
       frame=0;
@@ -207,11 +207,16 @@
       const chatFrame=document.querySelector?.('iframe.shell-view[data-active="true"][src*="/chatt/"]');
       const chatDoc=chatFrame?.contentDocument||(document.body?.classList.contains('team-chat-page')?document:null);
       const width=window.innerWidth,shown=viewport?.height??window.innerHeight;
-      if(mobile&&unzoomed&&!editing)idleHeightByWidth.set(width,Math.min(shown,window.innerHeight));
-      // Some mobile browsers resize both viewports for the keyboard.
-      const chatResize=!!chatDoc&&(idleHeightByWidth.get(width)??shown)-shown>120;
-      const keyboard=mobile&&editing&&unzoomed&&window.parent===window&&
-        ((!!viewport&&window.innerHeight-shown>120)||chatResize);
+      const lastIdle=idleHeightByWidth.get(width)??shown;
+      const layoutResize=lastIdle-shown>120;
+      const visibleResize=!!viewport&&window.innerHeight-shown>120;
+      // A blur between fields (or while the keyboard retracts) must not
+      // replace the full-height baseline with the shortened viewport.
+      if(mobile&&unzoomed&&!editing&&(!previousKeyboard||(!layoutResize&&!visibleResize)))
+        idleHeightByWidth.set(width,Math.min(shown,window.innerHeight));
+      const keyboard=mobile&&unzoomed&&window.parent===window&&(editing||previousKeyboard)&&
+        (visibleResize||layoutResize);
+      previousKeyboard=keyboard;
       document.documentElement.classList.toggle('nsk-keyboard-open',keyboard);
       const compact=!!chatDoc&&keyboard;
       document.documentElement.classList.toggle('nsk-chat-keyboard',compact);
@@ -229,7 +234,7 @@
       // Field switches can happen without a new keyboard resize (for example
       // Name to Email), including iOS modes with equal viewport heights.
       if(mobile&&editing&&unzoomed)revealEditor();
-      if(mobile&&!editing&&unzoomed&&window.scrollY!==0)window.scrollTo({top:0,left:0,behavior:'instant'});
+      if(mobile&&!editing&&!keyboard&&unzoomed&&window.scrollY!==0)window.scrollTo({top:0,left:0,behavior:'instant'});
     };
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(sync);};
     for(const event of ['resize','orientationchange','pageshow','scroll','focus'])window.addEventListener(event,schedule,{passive:true});

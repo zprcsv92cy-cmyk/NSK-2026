@@ -284,7 +284,8 @@ html[data-nsk-theme="arena"] body.roster-page .roster-person-summary{display:fle
   width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
   margin-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)
  }
- html[data-nsk-theme="arena"].nsk-keyboard-open body.nsk-shell .arena-brand{display:none}
+ html[data-nsk-theme="arena"].nsk-keyboard-open body.nsk-shell .arena-brand,
+ html[data-nsk-theme="arena"].nsk-keyboard-open body.nsk-shell>.arena-bottom{display:none!important}
 }
 
 @media screen and (hover:none) and (pointer:coarse) and (max-width:960px){

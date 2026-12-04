@@ -33,3 +33,45 @@ test('photo permission is independent from roster management',async()=>{
 test('the server-verified primary administrator can change pictures without a delegated grant',async()=>{
  const f=photoFixture();f.setPermissions([]);f.setRole('viewer');f.setPrimary(true);assert.equal((await f.handler(req('PUT',{photo:jpeg,revision:0}))).status,200);
 });
+
+const coach={kind:'coach',id:'201'},gallery={...coach,gallery:true};
+const storedJpeg=Buffer.from(jpeg,'base64');
+const secondJpeg=Buffer.concat([storedJpeg.subarray(0,2),Buffer.from([255,254,0,3,65]),storedJpeg.subarray(2)]).toString('base64');
+test('trainer keeps previous profile when adding images, selects a new profile and retains the previous image',async()=>{
+ const f=photoFixture(),read=async()=>await (await f.handler(req('GET',undefined,gallery))).json();
+ const put=action=>f.handler(req('PUT',action,gallery));
+ assert.equal((await f.handler(req('PUT',{photo:jpeg,revision:0},coach))).status,200);
+ assert.equal((await read()).photo,jpeg);
+ assert.equal((await put({action:'add',photo:secondJpeg,revision:1})).status,200);
+ let data=await read();assert.equal(data.photo,jpeg);assert.equal(data.images[0].photo,secondJpeg);
+ assert.equal((await put({action:'remove',id:'profile',revision:2})).status,400);
+ assert.equal((await put({action:'select',id:data.images[0].id,revision:2})).status,200);
+ data=await read();assert.equal(data.photo,secondJpeg);assert.equal(data.images[0].photo,jpeg);
+ const regular=await (await f.handler(req('GET',undefined,coach))).json();assert.equal(regular.photo,secondJpeg);assert.equal(regular.images,undefined);
+ assert.equal((await put({action:'remove',id:data.images[0].id,revision:2})).status,409);
+ assert.equal((await put({action:'remove',id:data.images[0].id,revision:3})).status,200);
+ assert.equal((await put({action:'remove',id:'profile',revision:4})).status,200);
+ assert.equal((await read()).photo,null);assert.deepEqual((await read()).images,[]);assert.equal((await read()).revision,5);
+});
+test('trainer gallery rejects other teams, unknown trainers and players; viewers can only read',async()=>{
+ const f=photoFixture(),add={action:'add',photo:jpeg,revision:0};
+ assert.equal((await f.handler(req('GET',undefined,{...gallery,token:null}))).status,401);
+ assert.equal((await f.handler(req('GET',undefined,{...gallery,team:'19'}))).status,403);
+ assert.equal((await f.handler(req('GET',undefined,{...gallery,id:'999'}))).status,404);
+ assert.equal((await f.handler(req('PUT',add,{gallery:true}))).status,400);
+ assert.equal(f.reads(),0);
+ f.setRole('viewer');assert.equal((await f.handler(req('PUT',add,gallery))).status,403);
+ assert.equal((await (await f.handler(req('GET',undefined,gallery))).json()).canEdit,false);
+});
+test('trainer gallery bounds uploads and rejects stale concurrent edits instead of losing images',async()=>{
+ const f=photoFixture();
+ const put=(revision,photo=jpeg)=>f.handler(req('PUT',{action:'add',photo,revision},gallery));
+ assert.deepEqual((await Promise.all([put(0),put(0)])).map(r=>r.status).sort(),[200,409]);
+ for(let revision=1;revision<6;revision++)assert.equal((await put(revision)).status,200);
+ assert.equal((await put(6)).status,400);
+ assert.equal((await put(6,'https://example.test/x')).status,400);
+ const data=await (await f.handler(req('GET',undefined,gallery))).json();
+ assert.equal(data.images.length,5);assert.equal(data.revision,6);assert.equal(data.photo,jpeg);
+ const legacy=await f.handler(req('PUT',{photo:secondJpeg,revision:6},coach));assert.equal(legacy.status,200);
+ const newData=await (await f.handler(req('GET',undefined,gallery))).json();assert.equal(newData.images.length,5);assert.equal(newData.photo,secondJpeg);
+});
