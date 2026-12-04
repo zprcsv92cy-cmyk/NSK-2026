@@ -51,6 +51,12 @@
  document.body.append(dialog);
  const $=id=>dialog.querySelector('#'+id),form=$('personCardForm');
  const photoActions=document.createElement('div');photoActions.className='person-card-photo-actions';photoActions.innerHTML='<button type="button" id="personPhotoLibrary">Välj bild</button><button type="button" id="personPhotoCamera">Kamera</button><button type="button" id="personPhotoRemove">Ta bort bild</button><input type="file" id="personPhotoLibraryInput" accept="image/*" hidden><input type="file" id="personPhotoCameraInput" accept="image/*" capture="environment" hidden>';$('personCardAvatar').closest('.person-card-identity').after(photoActions);
+ const coachGallery=document.createElement('section');coachGallery.className='coach-photo-gallery';coachGallery.hidden=true;
+ coachGallery.innerHTML='<h3>Bilder</h3><div class="coach-photo-grid"></div><p class="coach-photo-status" role="status"></p><button type="button" class="coach-photo-reload" hidden>Hämta bilder igen</button>';
+ photoActions.after(coachGallery);
+ const galleryGrid=coachGallery.querySelector('.coach-photo-grid'),galleryStatus=coachGallery.querySelector('.coach-photo-status'),galleryReload=coachGallery.querySelector('.coach-photo-reload');
+ const galleryUrls=[];
+ function clearGallery(){galleryGrid.replaceChildren();for(const url of galleryUrls.splice(0))URL.revokeObjectURL(url);galleryStatus.textContent='';galleryReload.hidden=true;coachGallery.hidden=true;}
  const photoViewer=document.createElement('dialog');photoViewer.className='person-photo-viewer';photoViewer.setAttribute('aria-labelledby','personPhotoViewerTitle');
  photoViewer.innerHTML='<div class="person-photo-viewer-header"><h2 id="personPhotoViewerTitle"></h2><button type="button" aria-label="Stäng bilden">×</button></div><div class="person-photo-viewer-image"></div>';
  document.body.append(photoViewer);
@@ -58,7 +64,10 @@
  photoViewer.querySelector('button').onclick=closePhotoViewer;
  photoViewer.addEventListener('cancel',event=>{event.preventDefault();closePhotoViewer();});
  photoViewer.addEventListener('click',event=>{if(event.target===photoViewer)closePhotoViewer();});
- window.addEventListener('nsk:session-changed',closePhotoViewer);window.addEventListener('nsk:team-changed',closePhotoViewer);
+ function clearPrivatePhotos(){
+  closePhotoViewer();clearGallery();if(current?.kind==='coach'){current.gallery=null;controls();}
+ }
+ window.addEventListener('nsk:session-changed',clearPrivatePhotos);window.addEventListener('nsk:team-changed',clearPrivatePhotos);
  $('personCardAvatar').onclick=()=>{
   if(!current)return;
   photoViewer.querySelector('h2').textContent=current.name;
@@ -120,13 +129,20 @@
   recovery.hidden=!conflicted;recovery.disabled=pending;recovery.textContent=editing?'Hämta senaste och granska mina ändringar':'Läs om kortet';
   for(const field of [...form.elements].filter(e=>e.name))field.disabled=pending||conflicted||!current||(['number','position','hand'].includes(field.name)?!current.canEditProfile:!current.canEditSkates);
   $('personCardSave').disabled=pending||conflicted;
-  photoActions.hidden=!current?.canEditPhoto;for(const button of photoActions.querySelectorAll('button'))button.disabled=pending||conflicted;
+  const coach=current?.kind==='coach';
+  photoActions.hidden=coach?!current.gallery?.canEdit:!current?.canEditPhoto;
+  $('personPhotoLibrary').textContent=coach?'Lägg till bild':'Välj bild';
+  $('personPhotoRemove').hidden=coach;
+  const full=coach&&current.gallery?.images.length+Number(!!current.gallery?.photo)>=current.gallery?.limit;
+  for(const button of photoActions.querySelectorAll('button'))button.disabled=pending||conflicted||full;
+  for(const button of galleryGrid.querySelectorAll('button[data-gallery-action]'))button.disabled=pending||conflicted;
+  galleryReload.disabled=pending;
   $('personCardEdit').hidden=editing||!current?.canEditSkates;$('personCardEdit').disabled=pending||conflicted;
   $('personCardSharpenPair').disabled=pending||conflicted||!current?.canRequest;$('personCardSharpenPair').hidden=editing||!current?.canRequest||!current.card.goalieEnabled;$('personCardPairLabel').hidden=$('personCardSharpenPair').hidden;for(const field of dialog.querySelectorAll('#personCardGoalieFields input,#personCardGoalieFields select,#personCardGoalieFields textarea,#personCardGoalieEnabled'))field.disabled=pending||conflicted||!current?.canEditSkates;
   $('personCardSharpen').hidden=editing||!current?.canRequest;$('personCardSharpen').disabled=pending||conflicted;
   for(const id of ['personCardClose','personCardDismiss','personCardCancel'])$(id).disabled=pending;
  }
- function close(){if(pending)return;if(dirty()&&!confirm('Stäng kortet utan att spara ändringarna?'))return;version++;closePhotoViewer();dialog.close();current=null;}
+ function close(){if(pending)return;if(dirty()&&!confirm('Stäng kortet utan att spara ändringarna?'))return;version++;closePhotoViewer();clearGallery();dialog.close();current=null;}
  $('personCardClose').onclick=close;$('personCardDismiss').onclick=close;dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
  $('personCardEdit').onclick=()=>{if(!current||pending||conflicted)return;editing=true;fillForm();render();form.querySelector('input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')?.focus();};
  $('personCardCancel').onclick=()=>{if(pending)return;fillForm();editing=false;render();status('');};
@@ -135,12 +151,13 @@
   const [kind,id]=target.dataset.rosterName.split(':'),team=target.dataset.rosterTeam;
 
   for(const id of ['personCardProfileInfo','personCardGoalieProfileInfo'])$(id).open=false;
-  const generation=++version;current=null;conflicted=false;editing=false;$('personCardContent').hidden=true;status('Hämtar kort…');
+  const generation=++version;clearGallery();current=null;conflicted=false;editing=false;$('personCardContent').hidden=true;status('Hämtar kort…');
   $('personCardTitle').textContent=kind==='player'?'Spelarkort':'Tränarkort';dialog.showModal();
   try{
    const data=await get(team,kind,id);if(generation!==version)return;
    current={...data,team,kind,id};fillForm();render();$('personCardContent').hidden=false;
    status(data.canEditSkates?'':'Du har läsbehörighet.');
+   if(kind==='coach')void fetchGallery(current);
   }catch(error){if(generation===version)status(error.message);}
  }
  document.addEventListener('click',event=>{const target=event.target.closest('[data-roster-name][data-roster-team]');if(!target)return;event.preventDefault();void open(target);});
@@ -172,9 +189,64 @@
   status('Sparar kort…');const result=await save(current.team,current.kind,current.id,values(),current.revision,current.card);
   current.card=result.card;current.revision=result.revision;editing=false;fillForm();render();status('Kortet är sparat.');
  });};
+ function drawGallery(target){
+  closePhotoViewer();clearGallery();coachGallery.hidden=false;
+  const data=target.gallery;if(!data)return;
+  const entries=[...(data.photo?[{id:'profile',photo:data.photo}]:[]),...data.images];
+  galleryStatus.textContent=entries.length?entries.length+' av '+data.limit+' bilder.':'Inga bilder ännu.';
+  for(const [index,entry] of entries.entries()){
+   const primary=entry.id==='profile',label=primary?'Profilbild':'Bild '+(index+1),item=document.createElement('div');
+   item.className='coach-photo-item';
+   const preview=document.createElement('button'),image=document.createElement('img'),caption=document.createElement('span');
+   preview.type='button';preview.className='coach-photo-preview';preview.setAttribute('aria-haspopup','dialog');preview.setAttribute('aria-label','Visa '+label.toLowerCase());
+   const src=PersonPhotos.blobUrl(entry.photo);galleryUrls.push(src);image.src=src;image.alt='';image.width=image.height=96;caption.textContent=label;
+   preview.append(image,caption);item.append(preview);galleryGrid.append(item);
+   preview.onclick=()=>{
+    if(current!==target||target.gallery!==data)return;
+    const large=document.createElement('img');large.src=src;large.alt=label+' för '+target.name;
+    photoViewer.querySelector('h2').textContent=target.name+' · '+label;
+    photoViewer.querySelector('.person-photo-viewer-image').replaceChildren(large);photoViewer.showModal();
+   };
+   if(!data.canEdit)continue;
+   const action=(kind,title)=>{
+    const button=document.createElement('button');button.type='button';button.dataset.galleryAction=kind;button.textContent=title;
+    button.setAttribute('aria-label',kind==='select'?'Använd '+label.toLowerCase()+' som profilbild':'Ta bort '+label.toLowerCase());item.append(button);
+    button.onclick=()=>{if(kind==='remove'&&!confirm('Ta bort '+label.toLowerCase()+'?'))return;void changeGallery({action:kind,id:entry.id});};
+   };
+   if(!primary)action('select','Gör till profilbild');
+   if(!primary||entries.length===1)action('remove','Ta bort');
+  }
+  if(data.canEdit&&entries.length>1&&data.photo)galleryStatus.textContent+=' Vill du ta bort profilbilden? Välj en annan först.';
+  controls();
+ }
+ async function fetchGallery(target){
+  if(!target||target!==current||target.kind!=='coach')return;
+  const generation=version,expected=Auth.getToken(),team=Auth.activeTeam?.();
+  const valid=()=>target===current&&generation===version&&Auth.getToken()===expected&&Auth.activeTeam?.()===team;
+  coachGallery.hidden=false;galleryReload.hidden=true;galleryStatus.textContent='Hämtar bilder…';
+  try{const data=await PersonPhotos.gallery(target.team,target.id);if(!valid())return;target.gallery=data;drawGallery(target);}
+  catch(error){if(!valid())return;target.gallery=null;clearGallery();coachGallery.hidden=false;galleryStatus.textContent=error.message;galleryReload.hidden=false;controls();}
+ }
+ galleryReload.onclick=()=>void fetchGallery(current);
+ async function changeGallery(change,file){
+  const target=current;if(!target?.gallery?.canEdit)return;
+  await perform(async()=>{
+   try{
+    status(change.action==='add'?'Förbereder bilden…':'Sparar bildändringen…');
+    const data=file?{...change,photo:await PersonPhotos.compress(file)}:change;
+    if(target!==current||!target.gallery?.canEdit)throw Error('Inloggningen eller kortet ändrades. Öppna kortet igen.');
+    const saved=await PersonPhotos.gallery(target.team,target.id,{...data,revision:target.gallery.revision});
+    if(target!==current||!target.gallery?.canEdit)return;
+    target.gallery=saved;drawGallery(target);status(change.action==='select'?'Profilbilden är uppdaterad.':change.action==='remove'?'Bilden är borttagen.':'Bilden är sparad.');
+   }catch(error){
+    if(error.status!==409)throw error;
+    if(target===current){await fetchGallery(target);status('Bilderna ändrades av någon annan. Kontrollera galleriet och försök igen.');}
+   }
+  });
+ }
  async function changePhoto(file,remove=false){if(!current?.canEditPhoto||!window.PersonPhotos)return;await perform(async()=>{status(remove?'Tar bort profilbild…':'Förbereder profilbild…');const target=current,photo=remove?null:await PersonPhotos.compress(file),latest=await PersonPhotos.get(target.team,target.kind,target.id);if(!latest.canEdit)throw Error('Din behörighet att ändra bilden har ändrats.');await PersonPhotos.save(target.team,target.kind,target.id,photo,latest.revision);render();status(remove?'Profilbilden är borttagen. NSK-loggan visas.':'Profilbilden är sparad och synkas med Truppen.');});}
  $('personPhotoLibrary').onclick=()=>$('personPhotoLibraryInput').click();$('personPhotoCamera').onclick=()=>$('personPhotoCameraInput').click();
- for(const id of ['personPhotoLibraryInput','personPhotoCameraInput'])$(id).onchange=event=>{const file=event.target.files?.[0];event.target.value='';if(file)void changePhoto(file);};
+ for(const id of ['personPhotoLibraryInput','personPhotoCameraInput'])$(id).onchange=event=>{const file=event.target.files?.[0];event.target.value='';if(file){if(current?.kind==='coach')void changeGallery({action:'add'},file);else void changePhoto(file);}};
  $('personPhotoRemove').onclick=()=>void changePhoto(null,true);
  $('personCardSharpen').onclick=()=>void perform(async()=>{
   status('Skapar slipönskemål…');

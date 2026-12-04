@@ -75,6 +75,6 @@ export async function authorizePersonalPoolWrite(request, env, {
 
   const decision = authorizeTeamFeature(actor, target.Namn, feature);
   if (!decision.allowed) return deny(decision.status, decision.reason);
-  return { allowed: true, status: 200, teamId: target.Namn, feature, actor };
+  return { allowed: true, status: 200, teamId: target.Namn, teamRowId: Number(target.id), feature, actor };
 }
 

@@ -5,6 +5,8 @@ const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nos
 const reply=(status,data)=>Response.json(data,{status,headers});
 const validId=v=>typeof v==='string'&&/^[1-9][0-9]{0,14}$/.test(v)&&Number.isSafeInteger(Number(v));
 export const PHOTO_MAX_BYTES=98304;
+export const COACH_PHOTO_LIMIT=6;
+const stale=()=>reply(409,{ok:false,error:'Bilderna har ändrats av någon annan. Läs om kortet.'});
 // Accept only bounded JPEGs. SVG/HTML, remote URLs and unbounded camera originals never enter storage.
 export function validPhoto(base64){
  if(typeof base64!=='string'||!base64.length||base64.length>131072||base64.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64))return false;
@@ -28,8 +30,10 @@ export function createPersonPhotosHandler(env,listTeams,{verifyIdentity=createPe
   const url=new URL(request.url),manifest=url.pathname==='/api/person-photos';
   if(!manifest&&url.pathname!=='/api/person-photo')return reply(404,{ok:false,error:'Okänd adress'});
   if(!(manifest?['GET']:['GET','PUT']).includes(request.method))return reply(405,{ok:false,error:'Otillåten metod'});
+  const galleryParams=url.searchParams.getAll('gallery'),gallery=galleryParams.length===1&&galleryParams[0]==='1';
   const teams=url.searchParams.getAll('team_id'),kinds=url.searchParams.getAll('kind'),ids=url.searchParams.getAll('person_id');
   if(teams.length!==1||!validId(teams[0])||!manifest&&(kinds.length!==1||!['player','coach'].includes(kinds[0])||ids.length!==1||!validId(ids[0])))return reply(400,{ok:false,error:'Ogiltigt lag eller person'});
+  if(galleryParams.length&&(!gallery||manifest||kinds[0]!=='coach'))return reply(400,{ok:false,error:'Bildgalleriet gäller endast tränare'});
   const token=/^Bearer ([^\s]+)$/.exec(request.headers.get('Authorization')||'')?.[1];if(!token)return reply(401,{ok:false,error:'Logga in först'});
   try{
    const actor=await verifyIdentity(token);if(!actor)return reply(401,{ok:false,error:'Logga in igen'});
@@ -42,6 +46,7 @@ export function createPersonPhotosHandler(env,listTeams,{verifyIdentity=createPe
    if(typeof readPerson!=='function')return reply(503,{ok:false,error:'Truppkopplingen saknas'});
    if(!await readPerson(teams[0],kinds[0],ids[0]))return reply(404,{ok:false,error:'Personen finns inte i valt lag'});
    const key=[teams[0],kinds[0],ids[0]];
+   if(gallery)return await coachGallery(db,key,request,canEdit);
    const row=await db.prepare('SELECT photo,revision FROM person_photos WHERE team_id=? AND kind=? AND person_id=?').bind(...key).first();
    if(request.method==='GET')return reply(200,{ok:true,photo:row?.photo||null,revision:row?.revision||0,canEdit});
    const data=await readBody(request);
@@ -53,4 +58,42 @@ export function createPersonPhotosHandler(env,listTeams,{verifyIdentity=createPe
    return reply(200,{ok:true,revision:data.revision+1,hasPhoto:data.photo!==null});
   }catch(error){return reply(error.status||503,{ok:false,error:error.error||'Profilbilder kunde inte hämtas eller sparas. Försök igen.'});}
  };
+}
+
+async function coachGallery(db,key,request,canEdit){
+ const row=await db.prepare('SELECT photo,revision,coach_gallery FROM person_photos WHERE team_id=? AND kind=? AND person_id=?').bind(...key).first();
+ let photo=row?.photo||null;const images=JSON.parse(row?.coach_gallery||'[]'),revision=row?.revision||0;
+ const view=()=>({ok:true,photo,images,revision,canEdit,limit:COACH_PHOTO_LIMIT});
+ if(request.method==='GET')return reply(200,view());
+ const data=await readBody(request);
+ const bad=error=>reply(400,{ok:false,error});
+ if(!data||Array.isArray(data)||!Number.isSafeInteger(data.revision)||data.revision<0)return bad('Ogiltig bildändring');
+ if(data.revision!==revision)return stale();
+ if(data.action==='add'){
+  if(Object.keys(data).some(k=>!['action','revision','photo'].includes(k))||!validPhoto(data.photo))return bad('Välj en JPEG-bild på högst 512 × 512 bildpunkter');
+  if(images.length+Number(!!photo)>=COACH_PHOTO_LIMIT)return bad('Tränarkortet har redan maximalt antal bilder');
+  // The first upload provides a profile. If a legacy client cleared the profile,
+  // keep all remaining images and let this upload become the new profile.
+  if(!photo)photo=data.photo;
+  else if(images.length<COACH_PHOTO_LIMIT-1)images.push({id:crypto.randomUUID(),photo:data.photo});
+  else return bad('Tränarkortet har redan maximalt antal bilder');
+ }else if(data.action==='select'||data.action==='remove'){
+  if(Object.keys(data).some(k=>!['action','revision','id'].includes(k))||typeof data.id!=='string')return bad('Ogiltigt bildval');
+  const index=images.findIndex(image=>image.id===data.id);
+  if(data.id==='profile'&&data.action==='remove'&&photo){
+   if(images.length)return bad('Välj en annan profilbild innan du tar bort den nuvarande');
+   photo=null;
+  }else if(index<0)return bad('Bilden finns inte på tränarkortet');
+  else if(data.action==='remove')images.splice(index,1);
+  else{
+   const next=images[index].photo;
+   if(photo)images[index]={id:crypto.randomUUID(),photo};
+   else images.splice(index,1);
+   photo=next;
+  }
+ }else return bad('Ogiltig bildändring');
+ const storage=images.length?JSON.stringify(images):null;
+ const result=row?await db.prepare('UPDATE person_photos SET photo=?,coach_gallery=?,revision=revision+1 WHERE team_id=? AND kind=? AND person_id=? AND revision=?').bind(photo,storage,...key,revision).run():await db.prepare('INSERT INTO person_photos (team_id,kind,person_id,photo,coach_gallery,revision) VALUES (?,?,?,?,?,1) ON CONFLICT DO NOTHING').bind(...key,photo,storage).run();
+ if(result.meta?.changes!==1)return stale();
+ return reply(200,{...view(),revision:revision+1,hasPhoto:photo!==null});
 }

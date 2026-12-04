@@ -22,7 +22,8 @@ test('each protected page loads config once before the gate, including versioned
     assert(config<html.indexOf('version.js'),entry.name+' should not wait for version.js before checking login');
   }
  }
- assert.equal(protectedPages.length,18); // 17 views plus the app shell
+ assert.equal(protectedPages.length,19); // 18 views plus the app shell
+ assert(protectedPages.includes('mer'));
  assert(protectedPages.includes('chatt'));
 });
 const good=()=>Response.json({user:{id:'synthetic'},memberships:[{team_id:'NSK Team 18',role:'owner'}],permissions:['read']});

@@ -1253,5 +1253,16 @@ button#personCardAvatar:focus-visible{outline:3px solid #ed4361;outline-offset:4
 @media(max-width:760px){
  body.nsk-arena{top:var(--nsk-app-top,0px);bottom:auto}
  html.nsk-keyboard-open:not([data-nsk-native-form]) body.nsk-arena .arena-brand,
- html.nsk-keyboard-open:not([data-nsk-native-form]) body.nsk-arena .mainmenu{display:none!important}
+ html.nsk-keyboard-open:not([data-nsk-native-form]) body.nsk-arena .mainmenu,
+ html.nsk-keyboard-open:not([data-nsk-native-form]) body.nsk-arena>.arena-bottom{display:none!important}
 }
+
+/* Private trainer photos: keep all image actions in the trainer card. */
+.coach-photo-gallery { margin-block: 0 1rem; }
+.coach-photo-gallery[hidden] { display: none; }
+.coach-photo-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8.5rem),1fr)); gap: .6rem; }
+.coach-photo-item { display: grid; align-content: start; gap: .25rem; min-width: 0; }
+.coach-photo-item > button { min-height: 44px; margin: 0; }
+.coach-photo-preview { display: grid; justify-items: center; gap: .25rem; }
+.coach-photo-preview img { display: block; width: min(96px,100%); height: auto; aspect-ratio: 1; object-fit: cover; border-radius: .6rem; }
+.coach-photo-status { margin-block: .5rem; }

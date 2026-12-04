@@ -649,9 +649,11 @@ var worker_default = { async fetch(req, env) {
     return reply(result, result.status || 500);
   }
   if (/^\/api\/poolspel\/\d+\/aktiv$/.test(url.pathname) && req.method === "PATCH") {
+    let verifiedTeamRowId;
     if (personalPoolWritesEnabled) {
       const access = await checkPersonalPoolWrite(req);
       if (!access.allowed) return reply({ ok: false, error: access.error }, access.status);
+      verifiedTeamRowId = access.teamRowId;
     } else if (!env.ADMIN_KV || !await session(req, env)) return reply({ok:false,error:"Adminläge krävs"},401);
     let data;
     try { data = await req.json(); } catch { return reply({ok:false,error:"Ogiltig JSON"},400); }
@@ -659,22 +661,28 @@ var worker_default = { async fetch(req, env) {
     const id = Number(url.pathname.split("/")[3]);
     const auth = {Authorization:"Token " + env.BASEROW_TOKEN};
     try {
-      const teamsResp = await fetch("https://api.baserow.io/api/database/rows/table/" + TABLES.lag + "/?user_field_names=true&size=100",{headers:auth});
-      if (!teamsResp.ok) return reply({ok:false,error:"Lagkontroll misslyckades"},502);
-      const team = (await teamsResp.json()).results?.find(t=>t.Namn==="NSK Team 18" && String(t["Säsong"])==="2026");
-      if (!team) return reply({ok:false,error:"Laget saknas"},409);
-      const endpoint = "https://api.baserow.io/api/database/rows/table/" + TABLES.poolspel + "/" + id + "/?user_field_names=true";
+      const tables = resolveBaserowTables(env);
+      if (!personalPoolWritesEnabled) {
+        const teams = (await listTrustedRosterTeams(env)).filter(t=>t.Namn==="NSK Team 18" && String(t["Säsong"])==="2026");
+        if (teams.length !== 1) return reply({ok:false,error:"Laget saknas"},409);
+        verifiedTeamRowId = Number(teams[0].id);
+      }
+      if (!Number.isSafeInteger(verifiedTeamRowId) || verifiedTeamRowId <= 0)
+        return reply({ok:false,error:"Lagkopplingen kunde inte verifieras"},503);
+      const endpoint = "https://api.baserow.io/api/database/rows/table/" + tables.poolspel + "/" + id + "/?user_field_names=true";
+      const hasVerifiedOwner = row => Number(row?.id) === id && Array.isArray(row.Lag) &&
+        row.Lag.length === 1 && Number(typeof row.Lag[0] === "object" ? row.Lag[0]?.id : row.Lag[0]) === verifiedTeamRowId;
       const oldResp = await fetch(endpoint,{headers:auth});
       if (!oldResp.ok) return reply({ok:false,error:"Poolspelet saknas"},404);
       const old = await oldResp.json();
-      if (!Array.isArray(old.Lag) || !old.Lag.some(t=>Number(typeof t==="object"?t.id:t)===team.id)) return reply({ok:false,error:"Fel lag"},403);
+      if (!hasVerifiedOwner(old)) return reply({ok:false,error:"Fel lag"},403);
       const status = data.active ? "Planerat" : "Avslutat";
       const res = await fetch(endpoint,{method:"PATCH",headers:{...auth,"Content-Type":"application/json"},body:JSON.stringify({Status:status,Aktiv:data.active})});
       if (!res.ok) return reply({ok:false,error:"Uppdateringen misslyckades"},502);
       const verification = await fetch(endpoint,{headers:auth,cache:"no-store"});
       if (!verification.ok) return reply({ok:false,error:"Poolspelets sparade status kunde inte kontrolleras. Ladda om och försök igen."},502);
       const row = await verification.json();
-      if (Number(row.id) !== id || row.Aktiv !== data.active || (row.Status?.value ?? row.Status) !== status)
+      if (!hasVerifiedOwner(row) || row.Aktiv !== data.active || (row.Status?.value ?? row.Status) !== status)
         return reply({ok:false,error:"Poolspelets nya status kunde inte bekräftas. Ladda om och försök igen."},502);
       return reply({ok:true,row});
     } catch { return reply({ok:false,error:"Databasfel"},502); }

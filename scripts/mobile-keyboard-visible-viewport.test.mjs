@@ -53,10 +53,10 @@ test('native user editor detects the keyboard but never offsets the fixed menu',
  assert.equal(f.styles.size,0);
 });
 
-test('the native Users menu hides without shifting and other app menus are untouched',()=>{
+test('the Users menu is fixed but hidden while typing, and the shell does not lift its bottom menu',()=>{
  const css=readFileSync(new URL('../app.css',import.meta.url),'utf8');
  const keyboardStyles=css.slice(css.indexOf('/* Give mobile editors the visible space'));
- assert.doesNotMatch(keyboardStyles,/\.arena-bottom[^{]*\{[^}]*display\s*:\s*none/);
+ assert.match(keyboardStyles,/nsk-keyboard-open:not\(\[data-nsk-native-form\]\) body\.nsk-arena>\.arena-bottom\{display:none!important\}/);
  const users=readFileSync(new URL('../anvandare/index.html',import.meta.url),'utf8');
  assert.match(users,/\.arena-bottom\{position:fixed;bottom:0;/);
  assert.match(users,/nsk-keyboard-open[^{}]*>\.arena-bottom\{visibility:hidden;pointer-events:none\}/);
@@ -74,9 +74,9 @@ test('email field below view is revealed when keyboard gap detection is false',(
  assert.equal(f.scroll.scrollTop,160);
 });
 
-test('training attendance controls leave the menu visible on mobile',()=>{
- const f=fixture();
+test('training attendance controls do not dismiss the menu when no text keyboard was opened',()=>{
  for(const control of ['checkbox','file','date','select']){
+  const f=fixture({editing:false,height:800,offset:0});
   f.inner.activeElement={matches:selector=>control==='select'?selector.includes(',select'):!selector.includes('[type='+control+']')};
   f.resize();
   assert(!f.classes.has('nsk-keyboard-open'),control);
@@ -112,4 +112,29 @@ test('chat also handles a keyboard that resizes both viewports',()=>{
  assert(f.classes.has('nsk-chat-keyboard'));assert(f.compact.has('nsk-chat-keyboard'));
  f.window.innerHeight=800;f.window.visualViewport.height=800;f.resize();
  assert(!f.classes.has('nsk-chat-keyboard'));assert(!f.compact.has('nsk-chat-keyboard'));
+});
+
+
+test('both viewports shrinking hides the native Users menu until full height actually returns',()=>{
+ const f=fixture({nativeForm:true,nested:false,editing:false,height:800,offset:0});
+ f.document.activeElement=f.input;f.window.innerHeight=440;f.window.visualViewport.height=440;f.resize();
+ assert(f.classes.has('nsk-keyboard-open'));assert.equal(f.styles.size,0);
+ f.document.activeElement=f.body;f.resize();
+ assert(f.classes.has('nsk-keyboard-open'),'blur must not flash the menu before the keyboard has gone');
+ f.document.activeElement=f.input;f.resize();
+ assert(f.classes.has('nsk-keyboard-open'),'switching from name to email does not reset keyboard height');
+ f.window.innerHeight=800;f.window.visualViewport.height=800;f.resize();
+ assert(!f.classes.has('nsk-keyboard-open'),'same field can keep focus when keyboard is dismissed');
+ assert.equal(f.styles.size,0);
+});
+
+test('shell with both heights shrinking hides only for editors and restores with focus retained',()=>{
+ const f=fixture({editing:false,height:800,offset:0});
+ f.inner.activeElement=f.input;f.window.innerHeight=440;f.window.visualViewport.height=440;f.resize();
+ assert(f.classes.has('nsk-keyboard-open'));assert.equal(f.styles.get('--nsk-app-height'),'440px');
+ f.inner.activeElement=f.body;f.resize();assert(f.classes.has('nsk-keyboard-open'));
+ f.window.innerHeight=800;f.window.visualViewport.height=800;f.resize();
+ assert(!f.classes.has('nsk-keyboard-open'));
+ f.inner.activeElement=f.input;f.window.innerHeight=740;f.window.visualViewport.height=740;f.resize();
+ assert(!f.classes.has('nsk-keyboard-open'),'small browser chrome changes are not a keyboard');
 });

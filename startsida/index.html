@@ -56,6 +56,12 @@ body.home-page #activityList details[data-pool-date] .nsk-pool-name{color:#ff859
       </div>
     </section>
 
+    <section id="calendarActiveMatches" class="card nsk-calendar-live" aria-labelledby="calendarActiveMatchTitle" hidden>
+      <h2 id="calendarActiveMatchTitle">Pågående match</h2>
+      <div id="calendarActiveMatchActions"></div>
+      <p class="small" role="status" id="calendarActiveMatchStatus"></p>
+    </section>
+
     <section id="calendarNextActivity" class="card nsk-calendar-next" aria-labelledby="calendarNextTitle" hidden>
       <p class="nsk-calendar-next-label">Nästa aktivitet</p>
       <h2 id="calendarNextTitle"></h2>
@@ -92,6 +98,7 @@ document.write('<script src="../auth.js?v=' + window.NSK_VERSION + '"><\/script>
       document.write('<script src="../training-cards.js?v=' + window.NSK_VERSION + '"><\/script>');
       document.write('<script src="../calendar-list.js?v=' + window.NSK_VERSION + '"><\/script>');
       document.write('<script src="../calendar-match-readiness.js?v=' + window.NSK_VERSION + '"><\/script>');
+      document.write('<script src="../calendar-active-match.js?v=' + window.NSK_VERSION + '"><\/script>');
       document.write('<script src="../changing-rooms.js?v=' + window.NSK_VERSION + '"><\/script>');
       document.write('<script src="../svenskalag-home.js?v=' + window.NSK_VERSION + '"><\/script>');
       document.write('<script src="../home-training.js?v=' + window.NSK_VERSION + '"><\/script>');

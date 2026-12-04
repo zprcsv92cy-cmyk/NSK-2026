@@ -1,6 +1,6 @@
 // Persistent chrome and isolated, retained page documents. No database responses are cached here.
 (() => {
- const root=new URL('./',document.currentScript.src),pages=new Set(['startsida','truppen','traningsgrupper','ovningsarkiv','cupplanerare','ritverktyg','skapapoolspel','malvaktsstatistik','materialforvaltare','mittkonto','skills','anvandare','lag','laguppstallning','bytesschema','matchvy','chatt']);
+ const root=new URL('./',document.currentScript.src),pages=new Set(['startsida','truppen','traningsgrupper','ovningsarkiv','cupplanerare','ritverktyg','skapapoolspel','malvaktsstatistik','materialforvaltare','mittkonto','mer','skills','anvandare','lag','laguppstallning','bytesschema','matchvy','chatt']);
  const flow=new Set(['lag','laguppstallning','bytesschema','matchvy']),KEY='nsk_shell_ui_v1',contextKeys=['nsk2_pool_id','nsk2_lag_nr','nsk2_match_no','nsk2_edit_pool_id'];
  const standalone=window.navigator?.standalone===true||window.matchMedia?.('(display-mode: standalone)')?.matches===true;
  history.scrollRestoration='manual';
@@ -15,7 +15,7 @@
  }
  function currentRoute(){const url=new URL(location.href);return route((url.pathname===root.pathname+'startsida/'||url.pathname===root.pathname+'app/'||url.pathname===root.pathname+'startsida/app/')&&url.searchParams.get('view')||url.href);}
  const context=()=>Object.fromEntries(contextKeys.map(k=>[k,sessionStorage.getItem(k)||'']));
- const keyFor=(r,ctx)=>r.url.pathname+r.url.search+(flow.has(r.slug)?JSON.stringify([ctx.nsk2_pool_id,ctx.nsk2_lag_nr,ctx.nsk2_match_no]):r.slug==='skapapoolspel'?':edit='+ctx.nsk2_edit_pool_id:'');
+ const keyFor=(r,ctx)=>r.url.pathname+r.url.search+(r.slug==='mittkonto'?r.url.hash:'')+(flow.has(r.slug)?JSON.stringify([ctx.nsk2_pool_id,ctx.nsk2_lag_nr,ctx.nsk2_match_no]):r.slug==='skapapoolspel'?':edit='+ctx.nsk2_edit_pool_id:'');
  const find=source=>[...entries.values()].find(e=>e.frame.contentWindow===source);
  function scrolling(doc){const box=doc.querySelector('.arena-scroll');return box&&getComputedStyle(box).display!=='contents'?box:doc.scrollingElement;}
  function detailKey(d){return d.id?'id:'+d.id:d.dataset.viewKey?'key:'+d.dataset.viewKey:d.dataset.checklistId?'checklist:'+d.dataset.checklistId:d.dataset.requestId?'request:'+d.dataset.requestId:d.dataset.date?'date:'+d.dataset.date:d.querySelector(':scope > summary')?'summary:'+d.querySelector(':scope > summary').textContent.trim().slice(0,100):null;}
@@ -42,6 +42,7 @@
   if(e.route.slug==='traningsgrupper'){const attendance=e.frame.contentDocument?.getElementById('trainingAttendance');if(attendance)attendance.open=true;}
   status('');clearTimeout(e.timeout);
   document.querySelector('.arena-more')?.removeAttribute('open');
+  if(returning||!e.announcedVisible){e.announcedVisible=true;e.frame.contentDocument.dispatchEvent(new Event('nsk:shell-visible'));}
   if(returning){e.frame.contentWindow.dispatchEvent(new Event('focus'));e.frame.contentDocument.dispatchEvent(new Event('nsk:page-show'));}
   if(options.focus)e.frame.focus({preventScroll:true});prune();
  }
@@ -68,7 +69,7 @@
   if(e?.stale&&!e.dirty&&!e.writes&&e!==active){remove(e);e=null;}
   if(e?.ready&&!e.restorePending){activate(e,requestId,options);return;}
   if(!e){
-   const frame=document.createElement('iframe');frame.className='shell-view';frame.title=target.slug==='startsida'?'Kalender':target.slug==='truppen'?'Truppen':'NSK – '+target.slug;frame.dataset.active='false';frame.inert=true;frame.setAttribute('aria-hidden','true');
+   const frame=document.createElement('iframe');frame.className='shell-view';frame.title=target.slug==='startsida'?'Kalender':target.slug==='truppen'?'Truppen':target.slug==='mer'?'Mer':'NSK – '+target.slug;frame.dataset.active='false';frame.inert=true;frame.setAttribute('aria-hidden','true');
    if(target.slug==='chatt'){frame.allow='camera \'self\'; microphone \'self\'; display-capture \'self\'; fullscreen \'self\'';frame.allowFullscreen=true;}
    e={id:'view-'+(++viewSequence),frame,route:target,context:ctx,key,ui:saved[key]||null,restorePending:!!saved[key],reads:0,restored:new WeakSet(),choicesRestored:new WeakSet(),scrollRestored:false,ready:false,dirty:false,writes:0,used:Date.now(),requestId,options};entries.set(key,e);pending=e;
    frame.addEventListener('load',()=>{
