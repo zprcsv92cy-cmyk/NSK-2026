@@ -281,3 +281,76 @@ test('shirt-color picker has short mobile labels and retains all settings and th
  assert.deepEqual(values.map(([,value,,label])=>[value,label]),['2','3','4','5','6'].map(n=>[n,n+' färger']));
  assert.deepEqual(values.filter(([, ,selected])=>selected).map(([,value])=>value),['3']);
 });
+
+function fixtureForSplitTabs({greenTab=0, firstCount, recoveredCount='1+0', groupedFirst=false, cropped=false}={}){
+ const vm=require('node:vm');
+ const modes=[], inputs=[];
+ const width=300,height=160;
+ const tabRow=(split)=>['Kommer','Kan','ej','Kallade'].map((word,i)=>
+   [5,1,split&&i===3?2:1,1,1,i+1,[30,130,153,225][i],70,20,10,95,word].join('\t')
+ ).join('\n');
+ const primary=cropped?'Ari Back':firstCount
+   ? 'Anmälda\nKommer '+firstCount+'\nAri Back\nKallade'
+   : 'Anmälda\nKommer Kan ej\n1+0 1+0\nAri Back\nKallade\n2+0';
+ const recovered='Anmälda\nKommer Kan ej Kallade\n'+recoveredCount+' 1+0 2+0\nAri Back';
+ const file={type:'image/png',name:'test.png'};
+ let terminated=false,needsReview=false;
+ const context={
+   window:{Tesseract:{createWorker:async()=>({
+     setParameters:async(params)=>modes.push(params.tessedit_pageseg_mode),
+     recognize:async(input,opts,output)=>{
+       inputs.push([input,output?.tsv]);
+       return modes.at(-1)==='3'
+         ? {data:{text:groupedFirst?recovered:primary,tsv:cropped?'':tabRow(!groupedFirst)}}
+         : {data:{text:recovered,tsv:tabRow(false)}};
+     },
+     terminate:async()=>{terminated=true}
+   })}},
+   createImageBitmap:async()=>({width,height,close(){}}),
+   document:{createElement:()=>({getContext:()=>({
+     drawImage(){},
+     getImageData(x,top,w,h){
+       const data=new Uint8ClampedArray(w*h*4);
+       if(greenTab>=0&&top<=94&&top+h>94)
+         for(let column=greenTab*100;column<(greenTab+1)*100;column++)data[4*((94-top)*w+column)+1]=170;
+       return {data};
+     }
+   })})},
+   console:{warn(){}}
+ };
+ vm.createContext(context);
+ vm.runInContext(js.slice(js.indexOf('  const normalized ='),js.indexOf('  let importSourceCount='))+
+   ';this.run=recognizeImages;this.count=attendanceSourceCount;',context);
+ const run=()=>context.run([file],()=>[{kind:'player',id:1}],()=>{},{verifyTab:true,onCropped:()=>{needsReview=true}});
+ return {run,modes,inputs,file,result:()=>({terminated,needsReview}),count:context.count};
+}
+
+test('split tab labels retry with row layout and only verified text is used',async()=>{
+ const f=fixtureForSplitTabs();
+ assert.match(await f.run(),/Kommer Kan ej Kallade\n1\+0/);
+ assert.deepEqual(f.modes,['3','6']);
+ assert.deepEqual(f.inputs,[[f.file,true],[f.file,true]]);
+ assert.deepEqual(f.result(),{terminated:true,needsReview:false});
+});
+
+test('retry does not accept a missing green line or one under either wrong tab',async()=>{
+ for(const greenTab of [-1,1,2]){
+   const f=fixtureForSplitTabs({greenTab});
+   await assert.rejects(f.run(),/Fliken Kommer kunde inte verifieras/);
+   assert.deepEqual(f.modes,['3','6']);
+   assert.equal(f.result().terminated,true);
+ }
+});
+
+test('retry does not override a conflicting independently read count',async()=>{
+ const f=fixtureForSplitTabs({firstCount:'2+0'});
+ await assert.rejects(f.run(),/Svenskalags antal kunde inte läsas entydigt/);
+ assert.equal(f.result().terminated,true);
+});
+
+test('an already verified screenshot does not take the extra pass',async()=>{
+ const f=fixtureForSplitTabs({groupedFirst:true});
+ assert.match(await f.run(),/Ari Back/);
+ assert.deepEqual(f.modes,['3']);
+ assert.deepEqual(f.result(),{terminated:true,needsReview:false});
+});
