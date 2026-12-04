@@ -191,7 +191,7 @@ test('Å/A collisions cannot assign another role: exact pasted names work and am
  assert.equal(context.parse('Alex Ågren',undefined,{manual:true,...opts}).length,0,'identical people in different roles still require manual selection');
 });
 
-function attendanceUi({save,ocr=[]}={}){
+function attendanceUi({save,ocr=[],selected=[],selectedCoaches=[],selectedEquipment=[],confirm=true}={}){
  const vm=require('node:vm');
  const parserStart=js.indexOf('  const normalized =');
  const parserEnd=js.indexOf('  let restoreGeneration=',parserStart);
@@ -214,8 +214,9 @@ function attendanceUi({save,ocr=[]}={}){
   coaches:[{id:7,full_name:'Sam Ek'}],
   equipment:[{id:'m-7',coach_id:7,full_name:'Sam Ek'},{id:'m-9',full_name:'Kim Lund'}],
   leaders:[{id:'l-1',full_name:'Robin Alm'}],
+  selected:new Set(selected),selectedCoaches:new Set(selectedCoaches),selectedEquipment:new Set(selectedEquipment),
   loadedDate:'2026-12-07',team:'NSK Test',Auth:{activeTeam:()=>context.teamNow},
-  teamNow:'NSK Test',$:node,document:{createElement:element},window:{confirm:text=>{confirmations.push(text);return true;}},
+  teamNow:'NSK Test',$:node,document:{createElement:element},window:{confirm:text=>{confirmations.push(text);return confirm;}},
   captureTraining:()=>({selected:[...context.selected],selectedCoaches:[
    ...context.selectedCoaches,...[...context.selectedEquipment].map(id=>'equipment:'+id)]}),
   persist:()=>{const snapshot=context.captureTraining();writes.push(snapshot);return Promise.resolve(save?save(snapshot):snapshot);}
@@ -238,6 +239,30 @@ test('complete pasted Kommer list saves all three roles, counts a dual role once
  assert.match(ui.confirmations[0],/Tränare och materialförvaltare · Sam Ek/);
  assert.doesNotMatch(ui.confirmations[0],/Robin Alm|Nina Sund/);
  assert.match(ui.node('trainingImportStatus').textContent,/3 deltagare.*sparad/);
+});
+
+test('confirmation shows who is added, removed and unchanged and counts linked roles once',async()=>{
+ const ui=attendanceUi({selected:['2'],selectedCoaches:['7'],selectedEquipment:['m-7'],confirm:false});
+ ui.node('trainingImportText').value='Ada Holm\nSam Ek\nKim Lund';
+ await ui.fire('trainingImportRead');
+ await ui.fire('trainingImportApply');
+ assert.match(ui.confirmations[0],/2 läggs till, 1 tas bort, 1 oförändrad/);
+ assert.match(ui.confirmations[0],/Läggs till:\nSpelare · Ada Holm\nMaterialförvaltare · Kim Lund/);
+ assert.match(ui.confirmations[0],/Tas bort:\nSpelare · Nina Sund/);
+ assert.match(ui.confirmations[0],/Oförändrade:\nTränare och materialförvaltare · Sam Ek/);
+ assert.equal(ui.confirmations[0].match(/Sam Ek/g).length,1);
+ assert.equal(ui.writes.length,0);
+ assert.deepEqual([...ui.context.selected],['2']);
+});
+
+test('a material manager gaining the linked coach role is not a new attendee',async()=>{
+ const ui=attendanceUi({selectedEquipment:['m-7'],confirm:false});
+ ui.node('trainingImportText').value='Sam Ek';
+ await ui.fire('trainingImportRead');
+ await ui.fire('trainingImportApply');
+ assert.match(ui.confirmations[0],/0 läggs till, 0 tas bort, 0 oförändrade, 1 med ändrad roll/);
+ assert.match(ui.confirmations[0],/Ändrad roll:\nTränare och materialförvaltare · Sam Ek \(tidigare: materialförvaltare\)/);
+ assert.equal(ui.writes.length,0);
 });
 
 test('pasting an unknown name or incomplete counted list cannot overwrite saved attendance',async()=>{

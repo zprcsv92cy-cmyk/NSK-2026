@@ -650,6 +650,38 @@
   function updateImportButton(matches){
     $('trainingImportApply').disabled=!matches.some(person=>person.kind!=='leader');
   }
+  function attendanceChangeSummary(approved){
+    // Use the same identity as the person counter: a linked material manager
+    // and coach are one attendee even when only one role was checked before.
+    const before=new Map();
+    for(const person of players)if(selected.has(String(person.id)))
+      before.set('player:'+person.id,{name:person.full_name,role:'Spelare'});
+    for(const person of coaches)if(selectedCoaches.has(String(person.id)))
+      before.set('coach:'+person.id,{name:person.full_name,role:'Tränare'});
+    for(const person of equipment)if(selectedEquipment.has(String(person.id))){
+      const coach=equipmentCoach(person);
+      const key=coach?'coach:'+coach.id:'equipment:'+person.id;
+      before.set(key,{name:coach?.full_name||person.full_name,
+        role:coach&&selectedCoaches.has(String(coach.id))?'Tränare och materialförvaltare':'Materialförvaltare'});
+    }
+    const roles={player:'Spelare',coach:'Tränare',equipment:'Materialförvaltare'};
+    const added=[],removed=[],unchanged=[],changed=[];
+    for(const person of approved){
+      const key=person.kind+':'+person.id,previous=before.get(key);
+      const role=roles[person.kind]+(person.equipmentIds?.length?' och materialförvaltare':'');
+      const name=role+' · '+person.full_name;
+      if(!previous)added.push(name);
+      else if(previous.role===role)unchanged.push(name);
+      else changed.push(name+' (tidigare: '+previous.role.toLocaleLowerCase('sv-SE')+')');
+      before.delete(key);
+    }
+    for(const person of before.values())removed.push(person.role+' · '+person.name);
+    const total=added.length+' läggs till, '+removed.length+' tas bort, '+unchanged.length+(unchanged.length===1?' oförändrad':' oförändrade')+
+      (changed.length?', '+changed.length+' med ändrad roll':'')+'.';
+    const sections=[['Läggs till',added],['Tas bort',removed],['Ändrad roll',changed],['Oförändrade',unchanged]];
+    return ['Ändringar jämfört med närvaron i vyn: '+total,
+      ...sections.filter(([,names])=>names.length).map(([title,names])=>title+':\n'+names.join('\n'))].join('\n\n');
+  }
   function initImport(){
     // Never retain preview object URLs or selected image references after processing.
     function clearImportImages(){
@@ -855,12 +887,10 @@
       const countWarning=!sourceCount?'Antalet anmälda i Svenskalag kunde inte verifieras.\n\n':
         approvedPlayers!==sourceCount.players||matchedStaff!==sourceCount.staff
           ?'Svenskalag visar '+sourceCount.players+' spelare och '+sourceCount.staff+' ledare. '+approvedPlayers+' spelare och '+matchedStaff+' ledare matchades.\n\n':'';
-      const roles={player:'Spelare',coach:'Tränare',equipment:'Materialförvaltare'};
-      const names=approved.map(person=>roles[person.kind]+(person.equipmentIds?.length?' och materialförvaltare':'')+' · '+person.full_name);
       const review=importCropped
         ?'Bekräfta att bilden visar hela Kommer-listan och att samtliga namn nedan stämmer.\n\n'
         :'Kontrollera att fliken Kommer är vald i Svenskalag och att namnen nedan stämmer.\n\n';
-      if(!window.confirm(review+countWarning+names.join('\n')+'\n\nImportera '+approved.length+' personer och ersätta tidigare närvaro för '+loadedDate+'?'))return;
+      if(!window.confirm(review+countWarning+attendanceChangeSummary(approved)+'\n\nImportera '+approved.length+' personer och ersätta tidigare närvaro för '+loadedDate+'?'))return;
       // A new confirmed import replaces the previous attendance for this date.
       selected=new Set(approved.filter(p=>p.kind==='player').map(p=>String(p.id)));
       selectedCoaches=new Set(approved.filter(p=>p.kind==='coach').map(p=>String(p.id)));
