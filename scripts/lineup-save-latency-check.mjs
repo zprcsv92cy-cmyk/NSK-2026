@@ -28,7 +28,7 @@ async function run(app,match){
  const clone=value=>JSON.parse(JSON.stringify(value));
  try{
   await new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));
-  w.sessionStorage.setItem('nsk2_pool_id','10');w.sessionStorage.setItem('nsk2_lag_nr','1');w.sessionStorage.setItem('nsk2_match_no',String(match));
+  w.sessionStorage.setItem('nsk2_pool_id','10');w.sessionStorage.setItem('nsk2_lag_nr','1');w.sessionStorage.setItem('nsk2_match_no',String(match==='switch'?1:match));
   w.Auth={init:async()=>({}),isLoggedIn:()=>true,getToken:()=>token,getSession:()=>({token}),activeTeam:()=>trainingTeam.Namn};
   w.APP_CONFIG={API_URL:'https://synthetic.example',POOL_FLOW_ENABLED:true,REQUIRE_SCOPED_ROSTER_READS:true,REQUIRE_SCOPED_COLLECTION_READS:true,REQUIRE_SCOPED_TEAM_READS:true,REQUIRE_PERSONAL_POOL_WRITES:true,POOL_REMOVAL_STATE_ENABLED:true};
   w.setInterval=()=>0;
@@ -72,12 +72,44 @@ async function run(app,match){
    }
    throw new Error('Unexpected synthetic request: '+method+' '+url.pathname+url.search);
   };
-  w.eval(read('db.js'));
-  w.DB.lineupBase=async (...args)=>lineupSnapshot(...args);
+  // The jsdom eval has no script URL or module loader; wire in the real
+  // imported snapshot helper inside the adapter, including its internal calls.
+  w.__fixtureLineupSnapshot=lineupSnapshot;
+  const adapter=read('db.js');
+  const begin=adapter.indexOf('  async function lineupBase(');
+  const end=adapter.indexOf('  async function readLineupBase(',begin);
+  assert(begin>=0&&end>begin);
+  w.eval(adapter.slice(0,begin)+
+   '  async function lineupBase(config,entries=[]){return window.__fixtureLineupSnapshot(config,entries);}\n'+
+   adapter.slice(end));
   w.eval(picker);
   w.eval(app);
   await w.NSK2App.init();
   assert.equal($('appError').textContent,'');
+  if(match==='switch'){
+   const select=async n=>{
+    w.document.querySelector('[data-match-no="'+n+'"]').click();
+    for(let count=0;w.__nskLineupSwitching||w.__nskLineupLoading||$('lineupMatch').dataset.loadedMatch!==String(n);count++){
+     if(count>2000)throw new Error('Timed out waiting for actual match selection: '+$('appError').textContent);
+     await delay(4);
+    }
+    assert.equal($('appError').textContent,'');
+   };
+   await select(1);
+   measured=true;
+   const start=performance.now();
+   await select(2);
+   const elapsed=Math.round(performance.now()-start);
+   measured=false;
+   assert.equal($('lineupPlayer1').value,'2');
+   assert.equal($('lineupOpponent').value,'Opponent 2');
+   assert.deepEqual(writes,[],'switching must not write');
+   await select(1);
+   configs.get(2).Motståndare='Updated Opponent 2';
+   await select(2);
+   assert.equal($('lineupOpponent').value,'Updated Opponent 2','each switch must read fresh metadata');
+   return {ms:elapsed,gets:requests.filter(r=>r.startsWith('GET ')).length,posts:writes.length,requests};
+  }
   $('lineupEditButton').click();
   assert.equal($('lineupPlayer1').value,'2');
   const untouched=clone(entries.get(2));
@@ -108,7 +140,7 @@ async function run(app,match){
 }
 
 for(const [version,app] of [...(process.argv[2]?[['before',readFileSync(process.argv[2],'utf8')]]:[]),['current',read('app.js')]]){
- for(const match of [1,2]){
+ for(const match of [1,2,'switch']){
   const observations=[];
   for(let i=0;i<samples;i++)observations.push(await run(app,match));
   const result={version,match,perRequestDelayMs:latency,elapsedMs:observations.map(r=>r.ms),medianMs:observations.map(r=>r.ms).sort((a,b)=>a-b)[Math.floor(samples/2)],gets:observations.map(r=>r.gets),posts:observations.map(r=>r.posts),firstTrace:observations[0].requests};
