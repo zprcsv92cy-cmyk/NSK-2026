@@ -6,6 +6,8 @@
  const types=['goal','player','goalie','puck','cone','tire','divider','divider-yellow','divider-blue','skate','pass','shot','curve'];
  const names={goal:'Mål',player:'Spelare',goalie:'Målvakt',puck:'Puck',cone:'Kon',tire:'Däck',divider:'Avdelare','divider-yellow':'Gul rinkavdelare','divider-blue':'Blå rinkavdelare',skate:'Åkväg',pass:'Passning',shot:'Skott',curve:'Böjd åkväg'};
  const DRAFT='nsk_rink_draft_v2',SAVED='nsk_rink_drawing_v1';
+ let archiveId=null,archiveOriginal=null;
+ const draftKey=()=>archiveId?DRAFT+':'+archiveId:DRAFT;
  let marks=[],history=[],future=[],tool='move',drag=null,selectedId=null,draftTimer=0,draftDirty=false,numberEditId=null;
  let tidyPreview=null;
  let textPreview=null;
@@ -413,7 +415,7 @@
  function record(){return {goalsVersion:1,title:$('rinkTitle').value.slice(0,100),description:$('rinkDescription').value.slice(0,2000),category:selectedCategories().join(', '),categories:selectedCategories(),marks};}
  function flushDraft(){
   clearTimeout(draftTimer);draftTimer=0;if(!draftDirty)return;
-  try{localStorage.setItem(DRAFT,JSON.stringify({...record(),updated:Date.now()}));draftDirty=false;$('rinkDraftStatus').textContent='Utkast sparat på denna enhet.';}
+  try{localStorage.setItem(draftKey(),JSON.stringify({...record(),updated:Date.now()}));draftDirty=false;$('rinkDraftStatus').textContent='Utkast sparat på denna enhet.';}
   catch{$('rinkDraftStatus').hidden=false;$('rinkDraftStatus').textContent='Utkastet kunde inte sparas på denna enhet.';}
  }
  function saveDraft(){draftDirty=true;$('rinkDraftStatus').textContent='Sparar utkast…';clearTimeout(draftTimer);draftTimer=setTimeout(flushDraft,250);$('rinkSettingsSummary').textContent=$('rinkTitle').value.trim()||'Övningens uppgifter';}
@@ -466,6 +468,10 @@
   }
   if(textPreview){
    const overlay=el('g',{'data-editor-ui':'text-preview','pointer-events':'none'},s);
+   if(textPreview.kind==='edit'){
+    const original=el('g',{opacity:.24,'data-editor-ui':'edit-original'},overlay);
+    for(const m of marks)if(textPreview.ids.has(m.id))draw(m,original);
+   }
    for(const m of textPreview.marks)draw(m,overlay);
    return;
   }
@@ -738,7 +744,23 @@
   for(const check of document.querySelectorAll('[data-rink-category]'))check.checked=categories.includes(check.value);
   $('rinkSettingsSummary').textContent=$('rinkTitle').value.trim()||'Övningens uppgifter';render();
  }
- function restore(){const draft=readStored(DRAFT),saved=draft||readStored(SAVED);if(saved){applyRecord(saved);$('rinkDraftStatus').textContent=draft?'Utkast återställt från denna enhet.':'Senaste sparade övningen öppnad.';}else{marks=defaultGoals();render();}}
+ function restore(){const draft=readStored(draftKey()),saved=draft||(archiveId?archiveOriginal:readStored(SAVED));if(saved){applyRecord(saved);$('rinkDraftStatus').textContent=draft?'Utkast återställt från denna enhet.':'Sparad övning öppnad.';}else{marks=defaultGoals();render();}}
+ async function restoreFromArchive(id){
+  const archive=window.NSKRinkArchive;
+  const context=$('rinkArchiveContext'),wrap=document.querySelector('.draw-wrap');
+  context.hidden=false;context.textContent='Öppnar ritningen…';wrap.inert=true;
+  try{
+   const entry=archive?.isId(id)?await archive.get(id):null;
+   const drawing=archive?.canEdit(entry)?archive.copy(entry.drawing):null;
+   if(!drawing)throw Error('Ritningen finns inte som redigerbar kopia på denna enhet.');
+   archiveId=id;
+   archiveOriginal={...drawing,title:entry.title,description:entry.description,category:entry.category,categories:entry.categories};
+   $('rinkSave').textContent='Spara som kopia';
+   $('rinkLoad').textContent='Återställ originalet';
+   context.textContent='Redigerar en kopia. Originalet ligger kvar i arkivet.';
+  }catch(error){context.textContent='Ritningen gick inte att öppna här. Ditt vanliga utkast visas.';}
+  finally{wrap.inert=false;restore();}
+ }
  function showTextFeedback(message=''){
   const feedback=$('rinkTextFeedback');
   if(feedback){feedback.textContent=message;feedback.hidden=!message;}
@@ -768,17 +790,49 @@
    showTextFeedback(result.warnings.join(' / ')||'Ingen ritning skapades. Prova: En spelare i mittcirkeln.');
    return;
   }
-  if(tidyPreview)cancelTidyPreview(false);
-  textPreview={base:snapshot(),text,marks:previewMarks};
   const message='Förhandsvisning. Använd förslaget för att ersätta ritningen. Ångra återställer originalet.';
-  $('rinkTextPreviewStatus').textContent=message+(result.warnings.length?' Förtydliga: '+result.warnings.join(' / '):'');
+  showAssistantPreview({kind:'create',text,marks:previewMarks},message+(result.warnings.length?' Förtydliga: '+result.warnings.join(' / '):''));
+ }
+ function editFeedback(message=''){
+  const node=$('rinkEditFeedback');node.textContent=message;node.hidden=!message;announce(message);
+ }
+ function editFromCommand(){
+  stopDictation();editFeedback();
+  const text=$('rinkEditCommand').value.trim(),parser=window.NskRinkEditCommands;
+  if(!text){editFeedback('Skriv vad du vill ändra, till exempel ”Flytta vänstra ledet närmare sargen”.');return;}
+  if(!parser){editFeedback('Ritassistenten kunde inte laddas. Uppdatera sidan.');return;}
+  const result=parser.parse(text,marks,selectedId);
+  if(!result.ok){editFeedback(result.message);return;}
+  const ids=new Set(result.ids),next=JSON.parse(snapshot()),moving=next.filter(m=>ids.has(m.id));
+  moveMarks(moving,result.dx,result.dy);
+  if(moving.every(m=>{
+   const original=marks.find(before=>before.id===m.id);return Math.hypot(m.x-original.x,m.y-original.y)<1;
+  })){editFeedback('Ledet kunde inte flyttas längre åt det hållet. Prova åt ett annat håll.');return;}
+  showAssistantPreview({kind:'edit',text,marks:next,ids},
+   'Bara spelarledet flyttas ('+moving.length+' spelare). Den tidigare platsen visas svagt. Åkvägar, passningar och andra objekt är oförändrade.');
+ }
+ function assistantInput(kind){return $(kind==='edit'?'rinkEditCommand':'rinkDescription');}
+ function setAssistantMode(kind,focus=true){
+  const edit=kind==='edit';
+  stopDictation();
+  $('rinkCreateMode').setAttribute('aria-pressed',String(!edit));
+  $('rinkEditMode').setAttribute('aria-pressed',String(edit));
+  $('rinkCreatePanel').hidden=edit;$('rinkEditPanel').hidden=!edit;
+  if(focus)assistantInput(kind).focus();
+ }
+ function showAssistantPreview(proposal,message){
+  if(tidyPreview)cancelTidyPreview(false);
+  textPreview={base:snapshot(),...proposal};
+  $('rinkTextApply').textContent=proposal.kind==='edit'?'Använd ändringen':'Använd förslaget';
+  $('rinkTextCancel').textContent=proposal.kind==='edit'?'Tillbaka till kommandot':'Tillbaka till beskrivningen';
+  $('rinkTextPreviewStatus').textContent=message;
   $('rinkSettings').open=false;$('rinkSettings').hidden=true;$('rinkTextPreview').hidden=false;
   document.body.classList.add('rink-text-previewing');
   try{render();}
   catch(error){
    console.error('Kunde inte rita förhandsvisningen',error);
    clearTextPreview();showDrawingSettings();$('rinkTextPanel').open=true;
-   showTextFeedback('Förhandsvisningen kunde inte visas. Uppdatera sidan och försök igen.');
+   (proposal.kind==='edit'?editFeedback:showTextFeedback)('Förhandsvisningen kunde inte visas. Uppdatera sidan och försök igen.');
    return;
   }
   announce(message);
@@ -790,13 +844,15 @@
  }
  function cancelTextPreview(){
   if(!textPreview)return;
-  clearTextPreview();render();showDrawingSettings();$('rinkTextPanel').open=true;$('rinkDescription').focus();
+  const kind=textPreview.kind;
+  clearTextPreview();render();showDrawingSettings();$('rinkTextPanel').open=true;setAssistantMode(kind);
  }
  function applyTextPreview(){
   if(!textPreview)return;
   const proposal=textPreview;
-  if(snapshot()!==proposal.base||$('rinkDescription').value.trim()!==proposal.text){cancelTextPreview();announce('Övningen ändrades. Förhandsvisa ritningen igen.');return;}
-  clearTextPreview();remember();marks=proposal.marks;selectedId=null;render();saveDraft();announce(marks.length+' objekt i ritningen.');
+  if(snapshot()!==proposal.base||assistantInput(proposal.kind).value.trim()!==proposal.text){cancelTextPreview();announce('Övningen ändrades. Förhandsvisa ritningen igen.');return;}
+  clearTextPreview();remember();marks=proposal.marks;selectedId=proposal.kind==='edit'?[...proposal.ids][0]:null;render();saveDraft();
+  announce(proposal.kind==='edit'?'Spelarledet flyttades. Ångra återställer placeringen.':marks.length+' objekt i ritningen.');
  }
  function finishDictation(status){
   clearTimeout(dictationTimeout);
@@ -887,11 +943,13 @@
   if(!title||!category){showDrawingSettings();announce(!title?'Ge övningen ett namn innan du sparar.':'Välj kategori innan du sparar.');(!title?$('rinkTitle'):(document.querySelectorAll('[data-rink-category]')[0]||$('rinkCategory'))).focus();return;}
   const button=$('rinkSave');button.disabled=true;closeMenus();
   try{
-   const saved={...record(),title};
-   localStorage.setItem(SAVED,JSON.stringify(saved));flushDraft();
+   const saved={...record(),title:archiveId&&title===archiveOriginal?.title?title.slice(0,92)+' – kopia':title};
+   if(!archiveId)localStorage.setItem(SAVED,JSON.stringify(saved));
+   flushDraft();
    const blob=new Blob([new XMLSerializer().serializeToString(cleanSvg())],{type:'image/svg+xml'});
-   await archiveDrawing({id:uuid(),origin:'rink-drawer',title:saved.title,description:saved.description,category:saved.category,categories:saved.categories,filename:'hockeyovning.svg',blob,created:Date.now()});
-   announce('Sparad i Övningsarkivet på denna enhet.');
+   const drawing=window.NSKRinkArchive?.copy({version:1,marks:saved.marks});
+   await archiveDrawing({id:uuid(),origin:'rink-drawer',title:saved.title,description:saved.description,category:saved.category,categories:saved.categories,filename:'hockeyovning.svg',blob,created:Date.now(),...(drawing?{drawing}:{})});
+   announce(archiveId?'Kopian sparades i Övningsarkivet. Originalet är oförändrat.':'Sparad i Övningsarkivet på denna enhet.');
   }catch(error){announce('Kunde inte spara i Övningsarkivet: '+(error.message||'okänt fel'));}
   finally{button.disabled=false;}
  }
@@ -950,12 +1008,16 @@
   $('rinkOpenAssistant').onclick=()=>{
    if(textPreview){cancelTextPreview();return;}
    if(tidyPreview)cancelTidyPreview();
-   showDrawingSettings();$('rinkTextPanel').open=true;$('rinkDescription').focus();
+   showDrawingSettings();$('rinkTextPanel').open=true;setAssistantMode($('rinkEditPanel').hidden?'create':'edit');
   };
   $('rinkCloseSettings').onclick=()=>{stopDictation();$('rinkSettings').hidden=true;$('rinkSettings').open=false;$('rinkStage').scrollIntoView?.({block:'start',behavior:'instant'});};
-  $('rinkLoad').onclick=()=>{const saved=readStored(SAVED);if(!saved){announce('Ingen sparad övning finns på denna enhet.');return;}if(marks.length&&JSON.stringify(record())!==JSON.stringify(saved)&&!confirm('Ersätt utkastet med senaste sparade övningen?'))return;applyRecord(saved);saveDraft();closeMenus();announce('Senaste sparade övningen öppnad.');};
+  $('rinkLoad').onclick=()=>{const saved=archiveId?archiveOriginal:readStored(SAVED);if(!saved){announce('Ingen sparad övning finns på denna enhet.');return;}if(marks.length&&JSON.stringify(record())!==JSON.stringify(saved)&&!confirm(archiveId?'Återställ kopian till originalets skick?':'Ersätt utkastet med senaste sparade övningen?'))return;applyRecord(saved);saveDraft();closeMenus();announce(archiveId?'Kopian har återställts från originalet.':'Senaste sparade övningen öppnad.');};
   $('rinkExport').onclick=exportImage;$('rinkFromText').onclick=drawFromText;
   $('rinkTextApply').onclick=applyTextPreview;$('rinkTextCancel').onclick=cancelTextPreview;
+  $('rinkCreateMode').onclick=()=>setAssistantMode('create');
+  $('rinkEditMode').onclick=()=>setAssistantMode('edit');
+  $('rinkEditPreview').onclick=editFromCommand;
+  $('rinkEditExample').onclick=()=>{$('rinkEditCommand').value='Flytta vänstra ledet närmare sargen';editFeedback();$('rinkEditCommand').focus();};
   setupDictation();
   for(const id of ['rinkSettings','rinkTextPanel'])$(id).addEventListener('toggle',event=>{if(!event.currentTarget.open)stopDictation();});
   $('rinkTextExample').onclick=()=>{$('rinkDescription').value='En spelare i mittcirkeln. Åk framåt. Sväng vänster. Åk bakåt. En kon vid höger tekningspunkt i anfallszon. En målvakt i varje mål. Passning från övre vänstra hörnet till slottet i anfallszon.';saveDraft();};
@@ -985,6 +1047,7 @@
   const closePreviews=()=>{if(tidyPreview)cancelTidyPreview();if(textPreview){clearTextPreview();render();}};
   window.addEventListener('beforeprint',closePreviews);
   const saveOnLeave=()=>{stopDictation();closePreviews();if(drag?.changed)draftDirty=true;resetTouchGesture();flushDraft();};window.addEventListener('pagehide',saveOnLeave);window.addEventListener('nsk:page-hide',saveOnLeave);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveOnLeave();});
-  restore();
+  const requested=new URLSearchParams(location.search).get('ritning');
+  if(requested)void restoreFromArchive(requested);else restore();
  });
 })();

@@ -1,87 +1,6 @@
 // Exercise cards are public examples; personal uploaded files stay in this browser's IndexedDB.
 (() => {
-  const items = [
-    {
-      "title": "Skridskoåkning – start, stopp och vändning",
-      "category": "Skridskoteknik",
-      "minutes": 12,
-      "description": "Åk mellan koner med kort acceleration, kontrollerat stopp åt båda håll och en snäv vändning. Kör i små grupper så alla får många repetitioner.",
-      "equipment": "Koner och klubbor",
-      "coaching": "Böjda knän, balans och kontroll. Ge alla tid att utveckla tekniken."
-    },
-    {
-      "title": "Puckbana med svängar",
-      "category": "Puckkontroll",
-      "minutes": 12,
-      "description": "Driv puck genom en konbana. Lägg in breda och snäva svängar samt byte mellan forehand och backhand.",
-      "equipment": "Puckar, klubbor och koner",
-      "coaching": "Håll pucken nära bladet, våga lyfta blicken och använd båda sidorna av klubban."
-    },
-    {
-      "title": "Passa och följ",
-      "category": "Passningar",
-      "minutes": 12,
-      "description": "Spelarna står i två led. Passa till andra ledet och åk efter passningen. Utöka med mottagning i rörelse.",
-      "equipment": "Puckar, klubbor och koner",
-      "coaching": "Klubban i isen, tydlig passningsriktning och mjuk mottagning."
-    },
-    {
-      "title": "Skott från nära håll",
-      "category": "Skott",
-      "minutes": 12,
-      "description": "Skjut från markerade positioner nära mål. Hämta pucken och byt led. Låt barnen prova olika avslut utan press.",
-      "equipment": "Puckar, klubbor och mål",
-      "coaching": "Sikta, följ igenom rörelsen och se till att ingen åker framför skytten."
-    },
-    {
-      "title": "2 mot 2 på liten yta",
-      "category": "Smålagsspel",
-      "minutes": 15,
-      "description": "Spela två mot två på avgränsad isyta med små mål. Byt korta omgångar för hög aktivitet och många puckkontakter.",
-      "equipment": "Puckar, koner, västar och småmål",
-      "coaching": "Spelbarhet, samarbete, puckjakt och glädje."
-    },
-    {
-      "title": "Målvakt – grundställning och sidledsförflyttning",
-      "category": "Målvakter",
-      "minutes": 12,
-      "description": "Målvakten tränar grundställning och lugna sidledsförflyttningar mellan två markeringar. Avsluta med lätta, kontrollerade skott.",
-      "equipment": "Mål, koner och puckar",
-      "coaching": "Tryggt tempo, balans och god uppsikt över övriga spelare."
-    },
-    {
-      "title": "Stafett på skridskor",
-      "category": "Uppvärmning",
-      "minutes": 10,
-      "description": "Dela in i små lag som åker en kort bana och växlar genom en tydlig markering. Anpassa svårigheten för alla nivåer.",
-      "equipment": "Koner",
-      "coaching": "Uppmuntra laganda och kontroll; låt säkerhet gå före tävling."
-    },
-    {
-      "title": "1 mot 1 längs sargen",
-      "category": "Spelsituationer",
-      "minutes": 12,
-      "description": "En anfallare driver puck längs en markerad yta medan en försvarare försöker styra bort anfallaren med klubba och positionering. Ingen kroppstackling.",
-      "equipment": "Puckar, klubbor och koner",
-      "coaching": "Balans, klubbarbete och säker närkampsposition."
-    },
-    {
-      "title": "Puckhämtning och vänd upp",
-      "category": "Puckkontroll",
-      "minutes": 12,
-      "description": "Starta vid en kon, hämta en stillaliggande puck, vänd upp och spela tillbaka till en medspelare. Växla höger och vänster.",
-      "equipment": "Puckar, klubbor och koner",
-      "coaching": "Orientera före puckhämtning och behåll fart genom svängen."
-    },
-    {
-      "title": "Tre passningar till avslut",
-      "category": "Passningar",
-      "minutes": 15,
-      "description": "Tre spelare passar pucken mellan varandra under förflyttning och avslutar mot mål. Starta lugnt och korta avstånden efter behov.",
-      "equipment": "Puckar, klubbor, koner och mål",
-      "coaching": "Tajming, ta emot puck i rörelse och beröm samarbetet."
-    }
-  ];
+  const items=window.NSKRinkExerciseLibrary||[];
 
   // Curated source links and original NSK summaries; no Hockeyakademin images/PDFs are copied.
   const academyItems = [
@@ -222,7 +141,8 @@
     const query=$('exerciseSearch').value.trim().toLocaleLowerCase('sv');
     const cat=$('exerciseCategory').value;
     const aliases={'Skridskoteknik':['Skridskoåkning'],'Puckkontroll':['Klubbteknik'],'Passningar':['Passning och mottagning'],'Skott':['Skott och målskytte'],'Spelsituationer':['Spela spelet','Närkampsspel']};
-    const matchesCategory=!cat||entry.category===cat||(aliases[cat]||[]).some(c=>entry.category.includes(c));
+    const categories=Array.isArray(entry.categories)&&entry.categories.length?entry.categories:[entry.category].filter(Boolean);
+    const matchesCategory=!cat||categories.some(category=>category===cat||(aliases[cat]||[]).some(c=>category.includes(c)));
     const age=$('exerciseAge').value;
     const matchesAge=!age||!entry.age||entry.age.includes(age)||entry.age==='Alla';
     return matchesCategory&&matchesAge&&(!query||(entry.title+' '+entry.description+' '+entry.category+' '+(entry.age||'')).toLocaleLowerCase('sv').includes(query));
@@ -305,7 +225,9 @@
   }
   function makeCard(entry,uploaded,index=0){
     const actions=cardActions(),secondary=cardActions();
-    const card=archiveCard(entry.title,entry.category+(uploaded?'':' · '+entry.minutes+' min'),actions);
+    const drawing=uploaded&&window.NSKRinkArchive?.isDrawing(entry);
+    const editable=drawing&&window.NSKRinkArchive.canEdit(entry);
+    const card=archiveCard(entry.title,entry.category+(uploaded?(drawing?' · Ritning':''):' · '+entry.minutes+' min'),actions);
     if(uploaded){
       const canView=entry.blob instanceof Blob && (/^image\//.test(entry.blob.type)||entry.blob.type==='application/pdf'||/\.(svg|png|jpe?g|webp|pdf)$/i.test(entry.filename||''));
       const download=cardButton('Hämta fil',()=>{
@@ -313,7 +235,14 @@
         const a=document.createElement('a');a.href=url;a.download=entry.filename;a.click();
         setTimeout(()=>URL.revokeObjectURL(url),60000);
       });
-      if(canView){
+      if(editable){
+        const open=text('a','Redigera','nsk-action nsk-action--primary');
+        open.href='../ritverktyg/?ritning='+encodeURIComponent(entry.id);
+        open.setAttribute('aria-label','Redigera ritning: '+entry.title);
+        actions.append(open);
+        if(canView)secondary.append(cardButton('Visa',()=>openPreview(entry,true,index)));
+        secondary.append(download);
+      }else if(canView){
         actions.append(cardButton('Visa',()=>openPreview(entry,true,index)));
         secondary.append(download);
       }else actions.append(download);
@@ -331,7 +260,7 @@
     return card;
   }
   const pageSize=12;
-  let sourceScope='',academyLimit=pageSize,fileFilterVersion=0,academyMatches=[];
+  let sourceScope='',drawingsOnly=false,academyLimit=pageSize,fileFilterVersion=0,academyMatches=[];
   function renderAcademyMore(){
     const root=$('exerciseAcademyList'),last=root.children.length;
     for(const entry of academyMatches.slice(last,academyLimit))root.append(makeAcademyCard(entry));
@@ -361,12 +290,12 @@
       catch{unavailable=true;}
     }
     if(version!==fileFilterVersion)return;
-    const fileMatches=files.filter(match);
+    const fileMatches=files.filter(entry=>(!drawingsOnly||window.NSKRinkArchive?.isDrawing(entry))&&match(entry));
     const total=academyMatches.length+nskMatches.length+fileMatches.length;
     const focused=document.activeElement,hadFocus=container.contains(focused);
     container.replaceChildren(...fileMatches.map(entry=>makeCard(entry,true)));
     if(showFiles&&unavailable)container.append(text('p','Filarkivet kunde inte öppnas.','archive-status'));
-    else if(showFiles&&!files.length)container.append(text('p','Inga filer sparade på enheten.','archive-status'));
+    else if(showFiles&&!files.length)container.append(text('p',drawingsOnly?'Inga ritningar sparade på enheten.':'Inga filer sparade på enheten.','archive-status'));
     if(hadFocus&&!focused.isConnected)$('exerciseUploadToggle').focus({preventScroll:true});
     $('exerciseEmpty').hidden=total>0||unavailable||(sourceScope==='files'&&!files.length);
     $('exerciseStatus').textContent=total===1?'1 träff':total+' träffar';
@@ -377,6 +306,8 @@
   }
   function selectScope(value){
     sourceScope=value;
+    if(value!=='files')drawingsOnly=false;
+    $('exerciseDrawingsOnly')?.setAttribute('aria-pressed',String(drawingsOnly));
     for(const button of document.querySelectorAll('[data-exercise-source]'))
       button.setAttribute('aria-pressed',String(button.dataset.exerciseSource===value));
     return applyFilters();
@@ -384,10 +315,11 @@
   function setUploadOpen(open){
     $('exerciseUpload').hidden=!open;
     $('exerciseUploadToggle').setAttribute('aria-expanded',String(open));
-    if(open){void selectScope('files');$('exerciseTitle').focus();}
+    if(open){drawingsOnly=false;void selectScope('files');$('exerciseTitle').focus();}
     else $('exerciseUploadToggle').focus({preventScroll:true});
   }
   document.addEventListener('DOMContentLoaded',()=>{
+    if(new URLSearchParams(location.search).get('visa')==='ispass')return;
     $('exerciseBackup').onclick=async()=>{
       const button=$('exerciseBackup');button.disabled=true;
       try{const files=await getFiles();if(!files.length)throw Error('Det finns inga egna filer att säkerhetskopiera.');const backup=await NSKExerciseBackup.encode(files),url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='nsk-ovningar-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);$('exerciseFileMessage').textContent='Säkerhetskopian är skapad. Spara filen på en säker plats.';}
@@ -410,6 +342,7 @@
         else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
       }
     });
+    $('exerciseDrawingsOnly')?.addEventListener('click',()=>{drawingsOnly=!drawingsOnly;void selectScope('files');});
     $('exerciseUploadToggle').addEventListener('click',()=>{
       setUploadOpen($('exerciseUpload').hidden||$('exerciseFileSection').hidden);
     });
@@ -440,6 +373,11 @@
         await selectScope('files');$('exerciseFileMessage').textContent='Filen har sparats lokalt i den här webbläsaren.';
       }catch(error){$('exerciseFileMessage').textContent='Kunde inte spara filen: '+(error.message||'okänt fel');}finally{button.disabled=false;}
     });
-    render();
+    document.addEventListener('nsk:page-show',()=>{void render();});
+    const query=new URLSearchParams(location.search);
+    if(query.has('sok'))$('exerciseSearch').value=query.get('sok').slice(0,100);
+    if(query.get('visa')==='ritningar'){
+      drawingsOnly=true;void selectScope('files');
+    }else void render();
   });
 })();
