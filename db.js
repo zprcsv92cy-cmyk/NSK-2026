@@ -98,8 +98,8 @@ window.DB = (() => {
     if(!response.ok)throw Error('Poolspelens status kunde inte hämtas. Försök igen.');
     const data=await response.json();return new Map((data.states||[]).map(s=>[String(s.poolId),s]));
   }
-  const normalizePool=(r,t,state)=>({id:r.id,team_id:t,removed:state?.removed===true,schedule_edited:state?.scheduleEdited===true,removedPermanent:state?.permanent===true,pending_matches:r.nsk_pending_matches||[],deleting:!!r.nsk_deleting,calendar_imported:!!r.nsk_calendar_imported,title:r.Namn,place:r.Plats,hall:r.Ishall||"",pool_date:r.Datum,active:r.Aktiv!==false&&(typeof r.Status === 'object' ? r.Status?.value : r.Status) !== 'Avslutat',status:(typeof r.Status === 'object' ? r.Status?.value : r.Status) || 'Planerat',teams:num(r['Antal lag']),matches:num(r['Antal matcher']),players_on_field:num(r['Spelare på plan']),periods:num(r.Perioder),period_time:num(r.Periodtid),sub_time:num(r.Bytestid)});
-  async function listPools(){const t=await teamId();const [states,poolRows]=await Promise.all([window.APP_CONFIG?.POOL_REMOVAL_STATE_ENABLED===true?readPoolRemovalStates(t):Promise.resolve(new Map()),rows('poolspel',t)]);return poolRows.filter(r=>linked(r.Lag).includes(t)).map(r=>normalizePool(r,t,states.get(String(r.id)))).sort((a,b)=>String(b.pool_date||'').localeCompare(String(a.pool_date||'')))}
+  const normalizePool=(r,t,state)=>({id:r.id,team_id:t,removed:state?.removed===true,schedule_edited:state?.scheduleEdited===true,removedPermanent:state?.permanent===true,pending_matches:r.nsk_pending_matches||[],deleting:!!r.nsk_deleting,calendar_imported:!!r.nsk_calendar_imported,tracksPlay:r.nsk_tracks_play===true,title:r.Namn,place:r.Plats,hall:r.Ishall||"",pool_date:r.Datum,active:r.Aktiv!==false&&(typeof r.Status === 'object' ? r.Status?.value : r.Status) !== 'Avslutat',status:(typeof r.Status === 'object' ? r.Status?.value : r.Status) || 'Planerat',teams:num(r['Antal lag']),matches:num(r['Antal matcher']),players_on_field:num(r['Spelare på plan']),periods:num(r.Perioder),period_time:num(r.Periodtid),sub_time:num(r.Bytestid)});
+  async function listPools({statsTracking=false}={}){const t=await teamId();const [states,poolRows]=await Promise.all([window.APP_CONFIG?.POOL_REMOVAL_STATE_ENABLED===true?readPoolRemovalStates(t):Promise.resolve(new Map()),rows('poolspel',t,false,statsTracking?{stats_tracking:1}:{})]);return poolRows.filter(r=>linked(r.Lag).includes(t)).map(r=>normalizePool(r,t,states.get(String(r.id)))).sort((a,b)=>String(b.pool_date||'').localeCompare(String(a.pool_date||'')))}
   async function getPool(poolId){return (await listPools()).find(r=>String(r.id)===String(poolId))||null}
   async function getPoolMaterial(poolId){const response=await fetch(API+'/api/poolspel/'+poolId+'/material',{headers:{Authorization:'Bearer '+window.Auth.getToken()},cache:'no-store'});const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Materialvalet kunde inte hämtas');return data;}
   async function savePoolMaterial(poolId,staffIds,revision){return adminRequest('/api/poolspel/'+poolId+'/material','PUT',{staff_ids:staffIds,revision});}
@@ -302,7 +302,7 @@ window.DB = (() => {
   async function listPoolSelectionStats(date){return withReadSnapshot(()=>listPlayerMatchStatsData(date));}
   async function listPlayerMatchStatsData(selectionDate){
     const team=await teamId();
-    const [pools,players,configs,shifts]=await Promise.all([listPools(),listPlayers(),rows('matchkonfiguration',team),rows('bytesschema',team)]);
+    const [pools,players,configs,shifts]=await Promise.all([listPools({statsTracking:true}),listPlayers(),rows('matchkonfiguration',team),rows('bytesschema',team)]);
     const owned=new Map(pools.filter(p=>!p.deleting&&(!selectionDate||(!p.removed&&!p.removedPermanent&&p.pool_date&&p.pool_date<=selectionDate))).map(p=>[Number(p.id),p]));
     const result=new Map(players.map(p=>[Number(p.id),{id:Number(p.id),name:p.full_name,goalie_matches:0,player_matches:0}]));
     const key=r=>`${first(r.Poolspel)}:${num(r.Lagnummer,1)}:${num(r.Matchnummer,1)}`;
@@ -319,7 +319,7 @@ window.DB = (() => {
       const poolId=first(r.Poolspel),pool=owned.get(poolId),k=key(r);
       // Closing a tracked pool never turns its planned matches into played ones.
       // Keep the existing fallback for historical closed pools with no shift data.
-      if(!pool||counted.has(k)||((pool.active||poolsWithShifts.has(poolId))&&!played.has(k)))continue;
+      if(!pool||counted.has(k)||((pool.active||pool.tracksPlay||poolsWithShifts.has(poolId))&&!played.has(k)))continue;
       counted.add(k);
       const goalie=Number(first(r.Målvakt));
       function record(player,role){

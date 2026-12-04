@@ -28,7 +28,7 @@ function rowId(row) {
 }
 
 export async function readPersonallyAuthorizedTeamCollection(request, env, {
-  listTrustedTeams, readRows, verifyPersonalSession, readPoolState
+  listTrustedTeams, readRows, verifyPersonalSession, readPoolState, readPoolTracking
 } = {}) {
   if (!(request instanceof Request)) return deny(400, 'Ogiltig begäran');
   if (request.method !== 'GET') return deny(405, 'Metoden stöds inte');
@@ -37,6 +37,9 @@ export async function readPersonallyAuthorizedTeamCollection(request, env, {
   const snapshot = url.pathname === '/api/match-view-snapshot';
   if (!snapshot && (!match || !ALLOWED.has(match[1]))) return deny(404, 'Okänd läsväg');
   const table = snapshot ? 'match-view-snapshot' : match[1];
+  const tracking = url.searchParams.getAll('stats_tracking');
+  if (tracking.length && (table !== 'poolspel' || tracking.length !== 1 || tracking[0] !== '1'))
+    return deny(400, 'Ogiltigt statistikval');
   let scope;
   try{scope=parseCollectionMatchScope(url,snapshot?'bytesschema':table);}catch{return deny(400,'Ogiltigt matchval');}
   const teams = url.searchParams.getAll('team_id');
@@ -96,10 +99,18 @@ export async function readPersonallyAuthorizedTeamCollection(request, env, {
     if (table === 'poolspel') {
       const pools = await readRows('poolspel');
       if (!Array.isArray(pools)) throw Error('Incomplete pool snapshot');
-      const results = pools.filter(p => {
+      let results = pools.filter(p => {
         rowId(p);
         return linkedIds(p.Lag).includes(teamId);
       });
+      if (tracking.length && typeof readPoolTracking === 'function') {
+        // This read follows the Baserow snapshot so it cannot miss a marker
+        // written just before a newly visible closure.
+        stage='pool-tracking';
+        const tracked = await readPoolTracking(teamId);
+        if (!(tracked instanceof Set)) throw Error('Pool tracking unavailable');
+        results = results.map(p => ({...p,nsk_tracks_play:tracked.has(rowId(p))}));
+      }
       return Response.json({ok:true,table:'poolspel',results,count:results.length,next:null,previous:null},
         {headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
     }
@@ -177,7 +188,7 @@ export async function readPersonallyAuthorizedTeamCollection(request, env, {
     // Only fixed internal categories; never log rows, tokens or arbitrary error messages.
     const reasons=new Set(['Invalid ownership links','Invalid linked row','Invalid row id',
       'Incomplete table snapshot','Incomplete pool snapshot','Incomplete association snapshot',
-      'Baserow collection unavailable','Pool state unavailable','Collection unavailable','Invalid collection page',
+      'Baserow collection unavailable','Pool state unavailable','Pool tracking unavailable','Collection unavailable','Invalid collection page',
       'Invalid collection cursor','Collection pagination exceeded','Baserow response exceeds shared read limit']);
     console.warn(JSON.stringify({event:'scoped_collection_read_failure',table,stage,
       reason:reasons.has(error?.message)?error.message:'internal_read_failure'}));

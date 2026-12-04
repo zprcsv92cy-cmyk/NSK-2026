@@ -676,6 +676,18 @@ var worker_default = { async fetch(req, env) {
       if (!oldResp.ok) return reply({ok:false,error:"Poolspelet saknas"},404);
       const old = await oldResp.json();
       if (!hasVerifiedOwner(old)) return reply({ok:false,error:"Fel lag"},403);
+      const oldStatus = old.Status?.value ?? old.Status;
+      if (env.NSK_TRACK_POOL_PLAY_STATUS === "true" && !data.active && old.Aktiv !== false && oldStatus !== "Avslutat") {
+        // Record this before closing in Baserow. If either write fails we
+        // never expose a newly closed, unmarked pool. An active pool already
+        // requires recorded play, so a failed closure does not alter its stats.
+        try {
+          if (!env.AUTH_DB) throw Error("Tracking database unavailable");
+          const tracked = await env.AUTH_DB.prepare("INSERT INTO pool_play_tracking (team_id,pool_id) VALUES (?,?) ON CONFLICT(team_id,pool_id) DO NOTHING")
+            .bind(verifiedTeamRowId,id).run();
+          if (!tracked.success) throw Error("Pool tracking write failed");
+        } catch { return reply({ok:false,error:"Kunde inte spara statistikunderlaget. Poolspelet har inte avslutats."},503); }
+      }
       const status = data.active ? "Planerat" : "Avslutat";
       const res = await fetch(endpoint,{method:"PATCH",headers:{...auth,"Content-Type":"application/json"},body:JSON.stringify({Status:status,Aktiv:data.active})});
       if (!res.ok) return reply({ok:false,error:"Uppdateringen misslyckades"},502);
@@ -1235,6 +1247,13 @@ var worker_default = { async fetch(req, env) {
     const scoped = await readPersonallyAuthorizedTeamCollection(req, env, {
       readRows,
       listTrustedTeams: () => readRows("lag"),
+      readPoolTracking: env.NSK_TRACK_POOL_PLAY_STATUS !== "true" ? undefined : async teamId => {
+        if (!env.AUTH_DB) throw Error("Pool tracking unavailable");
+        const tracked = await env.AUTH_DB.prepare("SELECT pool_id FROM pool_play_tracking WHERE team_id=?")
+          .bind(Number(teamId)).all();
+        if (!tracked.success || !Array.isArray(tracked.results)) throw Error("Pool tracking unavailable");
+        return new Set(tracked.results.map(row => String(row.pool_id)));
+      },
       readPoolState: async poolId => {
         if (env.NSK_ENABLE_SHARED_TRAINING !== "true" || !env.AUTH_DB) throw Error("Pool state unavailable");
         const row=await env.AUTH_DB.prepare("SELECT event_json FROM svenskalag_calendar_events WHERE team_id=? AND event_key=?")
