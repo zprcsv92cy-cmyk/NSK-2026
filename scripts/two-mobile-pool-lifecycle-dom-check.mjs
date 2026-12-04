@@ -10,7 +10,17 @@ const origin='https://nsk-e2e.example.test';
 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 async function waitFor(fn,why){for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,15));}assert.fail(why);}
 async function setup(t){
- const f=await fixture(t);
+ const before=globalThis.fetch,cleanups=[],windows=[],inFlight=new Set();
+ let closing=false;
+ t.after(async()=>{
+  closing=true;
+  // Drain Worker reads before deleting its temporary auth database.
+  while(inFlight.size)await Promise.allSettled([...inFlight]);
+  for(const w of windows)w.close();
+  globalThis.fetch=before;
+  for(const cleanup of cleanups)await cleanup();
+ });
+ const f=await fixture({after:cleanup=>cleanups.push(cleanup)});
  await f.db.prepare('CREATE TABLE pool_calendar_imports(pool_id INTEGER PRIMARY KEY)').run();
  for(const file of ['20261024_svenskalag_calendar_events.sql','20261026_pool_flow.sql','20261029_pool_flow_operations.sql','20261204_pool_play_tracking.sql']){
   const sqls=read('migrations/'+file).replace(/^\s*--.*$/gm,'').split(';').filter(s=>s.trim());
@@ -30,7 +40,6 @@ async function setup(t){
  for(let match=1;match<=2;match++)for(let shift=1;shift<=3;shift++)rows.push({id:100*match+shift,Poolspel:[10],Lagnummer:1,Matchnummer:match,Bytenummer:shift,Periodnummer:1,'Tid kvar':'0'+(9-shift)+':00','Spelare på plan':match===1?[12,13]:[11,13],Genomfört:false});
  const tables={lag:9001,spelare:9002,tranare:9003,poolspel:9004,matcher:9005,laguppstallningar:9006,bytesschema:9007,malvaktsstatistik:9008,spelaretranare:9009,matchkonfiguration:9010};
  const records=new Map([[9001,[{id:18,Namn:'NSK Team 18','Säsong':'2026'}]],[9002,players],[9003,[player(21,'Testledaren')]],[9004,pools],[9005,[]],[9006,[]],[9007,rows],[9008,[]],[9009,[]],[9010,configs]]);
- const before=globalThis.fetch;
  globalThis.fetch=async(input,init={})=>{
   const u=new URL(input),parts=u.pathname.split('/'),table=Number(parts[5]),id=Number(parts[6]);
   assert.equal(u.origin,'https://api.baserow.io','no external network is permitted by this test');
@@ -46,7 +55,6 @@ async function setup(t){
   }else assert.equal(init.method??'GET','GET');
   return Response.json(row);
  };
- t.after(()=>{globalThis.fetch=before;});
  const env={...f.env,BASEROW_TABLE_IDS:JSON.stringify(tables),BASEROW_TOKEN:'synthetic',NSK_POOL_FLOW_ENABLED:'true',NSK_TRACK_POOL_PLAY_STATUS:'true',NSK_REQUIRE_PERSONAL_POOL_WRITES:'true',NSK_REQUIRE_PERSONAL_MATCH_WRITES:'true',NSK_ENABLE_SHARED_TRAINING:'true',NSK_REQUIRE_PERSONAL_COACH_SELECTION:'true',NSK_REQUIRE_SCOPED_ROSTER_READS:'true',NSK_REQUIRE_SCOPED_TEAM_READS:'true',NSK_REQUIRE_SCOPED_COLLECTION_READS:'true',NSK_TRAINERS:{get:async()=>({coach_ids:[21]})}};
  const locks=new Map();
  env.SHIFT_LOCK={idFromName:v=>v,get:key=>{
@@ -57,7 +65,7 @@ async function setup(t){
  }};
  async function page(kind,actor='user',match=1,{allowError=false}={}){
   const dom=new JSDOM(readHtml(kind),{url:origin+'/'+kind+'/',runScripts:'outside-only',pretendToBeVisual:true});
-  const w=dom.window,$=id=>w.document.getElementById(id);t.after(()=>w.close());
+  const w=dom.window,$=id=>w.document.getElementById(id);windows.push(w);
   await new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));
   const state={online:true,lostReply:false},prompt=[],routes=[],timers=[];
   const token=f.tokens[actor];assert.ok(token);sessions.push(token);
@@ -70,12 +78,13 @@ async function setup(t){
   w.NSKNavigate=url=>routes.push(url);
   w.fetch=async(url,init={})=>{
    const u=new URL(url,origin);assert.equal(u.origin,origin);
-   if(!state.online)throw TypeError('simulerat nätavbrott');
+   if(closing||!state.online)throw TypeError('simulerat nätavbrott');
    const {signal,...options}=init;
    // Node's Request does not accept a jsdom AbortSignal. This fixture simulates connectivity separately.
    const req=new Request(u,options);
    requests.push({actor,method:req.method,path:u.pathname});
-   const response=await worker.fetch(req,env);
+   const task=worker.fetch(req,env);inFlight.add(task);
+   let response;try{response=await task;}finally{inFlight.delete(task);}
    if(!response.ok&&response.status>=500)console.error(actor,req.method,u.pathname,response.status,await response.clone().text());
    if(state.lostReply&&req.method==='PATCH'&&u.pathname.endsWith('/done')){state.lostReply=false;throw TypeError('simulerat förlorat svar efter sparning');}
    return response;
