@@ -157,3 +157,28 @@ test('completing the final shift does not show a finished match until the reply'
  release();await waitFor(()=>!p.$('matchFinishedPanel').hidden);
  assert.equal(p.status(),'');assert.equal(x.requests.length,1);
 });
+
+test('two leaders converge on the same shift after one loses its connection following a write',async t=>{
+ const x=await setup(t);let online=true,dropNext=false;
+ const a=await x.page('leader-a',response=>{
+  if(dropNext){dropNext=false;online=false;throw TypeError('Synthetic response lost after write');}
+  return response;
+ },()=>{if(!online)throw TypeError('Synthetic offline');},state=>{
+  if(!online)throw TypeError('Synthetic offline');return state;
+ });
+ const b=await x.page('leader-b');
+ assert.match(a.step(),/1 av 3/);assert.match(b.step(),/1 av 3/);
+ a.click();await waitFor(()=>a.step().includes('2 av 3'));
+ await b.refresh();assert.match(b.step(),/2 av 3/);
+ dropNext=true;
+ a.click();await waitFor(()=>a.status().includes('kunde inte bekräftas'));
+ assert.match(a.step(),/2 av 3/);assert.equal(a.$('nextShiftBtn').disabled,true);
+ await b.refresh();assert.match(b.step(),/3 av 3/);assert.equal(b.error(),'');
+ a.click();await tick();assert.equal(x.requests.length,2,'offline double tap cannot send a third write');
+ online=true;await a.refresh();await b.refresh();
+ assert.match(a.step(),/3 av 3/);assert.match(b.step(),/3 av 3/);
+ assert.equal(a.$('nextShiftBtn').disabled,false);assert.equal(a.error(),'');
+ assert.deepEqual(x.writes,[{id:101,Genomfört:true},{id:102,Genomfört:true}]);
+ assert.equal(x.requests.length,2,'reconnect verifies by reading only');
+ assert.equal(x.stored.length,3);assert.equal(x.stored[2].Genomfört,false);
+});
