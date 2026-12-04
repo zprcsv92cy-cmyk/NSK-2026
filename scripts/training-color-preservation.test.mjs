@@ -61,3 +61,28 @@ test('attendance import rebalances when the previous players are mostly in one g
  await f.api.queue();
  assert.deepEqual(f.saved().allocation,[['1','2'],['4'],['3']]);
 });
+
+test('color summary reflects visible skaters only and refreshes when a player is moved',async()=>{
+ const f=fixture({...base(),selected:['1','2','3','4'],goalies:['3'],goalieCount:1,
+  allocation:[['1','3'],['2'],['4'],[],[],[]],shirtColorCount:6});
+ f.api.renderGroups();
+ const summary=f.get('trainingGroupCounts');
+ const chips=()=>summary.children.slice(1).map(chip=>chip.textContent);
+ assert.deepEqual(chips(),['Röd 1','Vit 1','Svart 1','Grön 0','Gul 0','Blå 0']);
+ assert.equal(f.writes(),0);
+ const move=f.get('trainingGroups').children[0].children[1].children[0].children[1];
+ move.value='4';move.fire('change');await f.api.queue();
+ assert.deepEqual(chips(),['Röd 0','Vit 1','Svart 1','Grön 0','Gul 1','Blå 0']);
+ assert.equal(f.writes(),1);
+ assert.deepEqual(f.saved().goalies,['3']);
+});
+
+test('color summary includes unassigned skaters and has a useful empty state',()=>{
+ const f=fixture({...base(),selected:['1'],allocation:[[],[],[]]});
+ f.api.renderGroups();
+ assert.equal(f.get('trainingGroupCounts').children.at(-1).textContent,'Utan tröjfärg 1');
+ assert.equal(f.writes(),0);
+ const empty=fixture({...base(),selected:[],allocation:[[],[],[]]});
+ empty.api.renderGroups();
+ assert.equal(empty.get('trainingGroupCounts').textContent,'Inga utespelare valda.');
+});
