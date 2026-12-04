@@ -53,6 +53,7 @@ test('training import marks both coach and material roles, counts one person and
   get('trainingImportApply').click();
   assert.match(review,/fliken Kommer/);assert.match(review,/Spelare · Anna Spelare/);
   assert.match(review,/Tränare och materialförvaltare · Patrik Tränare/);
+  assert.match(review,/2 läggs till, 0 tas bort, 0 oförändrade/);
   assert.equal(writes.length,0);
   w.confirm=()=>true;
   get('trainingImportApply').click();await until(()=>writes.length===1);
@@ -63,6 +64,12 @@ test('training import marks both coach and material roles, counts one person and
   assert.equal(get('trainingPersonCount').textContent,'2 personer totalt · 1 spelare · 1 tränare/materialförvaltare');
   assert.deepEqual([...writes[0].selectedCoaches].sort(),['8','equipment:material-8']);assert.equal(writes[0].selected.length,1);assert.match(get('trainingImportStatus').textContent,/2 deltagare markerade/);
   get('trainingImportText').value='Anna Spelare';get('trainingImportRead').click();await until(()=>!get('trainingImportApply').disabled);
+  w.confirm=message=>{review=message;return false;};
+  get('trainingImportApply').click();
+  assert.match(review,/0 läggs till, 1 tas bort, 1 oförändrad/);
+  assert.match(review,/Tas bort:\nTränare och materialförvaltare · Patrik Tränare/);
+  assert.equal(writes.length,1);
+  w.confirm=()=>true;
   get('trainingImportApply').click();await until(()=>writes.length===2);
   rejectSave(Error('synthetic offline'));await until(()=>/inte bekräftad/.test(get('trainingImportStatus').textContent));
   assert.match(get('trainingStatus').textContent,/Kunde inte spara/);assert.doesNotMatch(get('trainingImportStatus').textContent,/Närvaron är sparad|ersatts/);
