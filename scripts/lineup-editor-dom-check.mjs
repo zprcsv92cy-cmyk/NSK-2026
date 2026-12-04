@@ -7,7 +7,7 @@ const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
 const html=read('laguppstallning/index.html');
 const clone=value=>JSON.parse(JSON.stringify(value));
 test('per-match edits persist, Match 1 fills untouched matches and failed drafts remain editable',async t=>{
- const configs=new Map(),entries=new Map(),writes=[],shiftWrites=[],preflight=[];let uncertain=false,recovered=false,failing=false,conflicting=false,closed=false,started=new Set(),deferredCompare=null;
+ const configs=new Map(),entries=new Map(),writes=[],shiftWrites=[],preflight=[];let uncertain=false,recovered=false,failing=false,conflicting=false,closed=false,started=new Set(),deferredCompare=null,afterShiftSave=null;
  for(let n=1;n<=3;n++){
   configs.set(String(n),{id:100+n,lag_no:1,match_no:n,goalie_player_id:1,player_count:2,start_time:'10:0'+n,opponent:'Opponent '+n,plan:'Plan 1'});
   entries.set(100+n,[{id:1000+n,person_type:'player',person_id:2,sort_order:1},{id:2000+n,person_type:'player',person_id:3,sort_order:2}]);
@@ -18,7 +18,7 @@ test('per-match edits persist, Match 1 fills untouched matches and failed drafts
   await new Promise(r=>w.document.addEventListener('DOMContentLoaded',r,{once:true}));
   w.sessionStorage.setItem('nsk2_pool_id','10');w.sessionStorage.setItem('nsk2_lag_nr','1');w.sessionStorage.setItem('nsk2_match_no',match);
   w.Auth={init:async()=>({}),isLoggedIn:()=>true};w.setInterval=()=>0;
-  w.DB={getPool:async()=>({active:!closed,teams:1,matches:3,players_on_field:2,periods:1,period_time:2,sub_time:60}),listPlayers:async()=>[1,2,3,4,5].map(id=>({id,full_name:'Player '+id})),listCoaches:async()=>[{id:20,full_name:'Coach'}],listPlayerCoachMap:async()=>[],listPoolMatchPlan:async()=>[1,2,3].map(match_no=>({lag_no:1,match_no})),listPoolTeamMatchConfigs:async()=>clone([...configs.values()]),getPoolTeamMatchConfig:async(_p,_l,m)=>clone(configs.get(String(m))),getLineup:async id=>{if(deferredCompare){const deferred=deferredCompare;deferredCompare=null;await deferred.promise;}return clone(entries.get(id)||[]);},lineupBase:async(config,lineup)=>clone({config,lineup}),listShiftSchema:async(_p,_l,m)=>started.has(String(m))?[{done:true}]:[],saveFullLineup:async(config,players,coaches,base)=>{if(uncertain)throw Object.assign(Error('Det går inte att bekräfta sparningen ännu. Dina val finns kvar.'),{lineupUnconfirmed:true});if(failing)throw Error('Synthetic save failure');if(conflicting)throw Error('Konflikt: laguppställningen har ändrats av en annan användare');assert(base);writes.push(clone({config,players,coaches}));const row={id:100+config.match_no,...config};configs.set(String(config.match_no),row);entries.set(row.id,players.map((person_id,i)=>({id:3000+i,person_type:'player',person_id,sort_order:i+1})));return {recovered,base:clone({config:row,lineup:entries.get(row.id)})};},saveCoachSelection:async()=>{},saveShiftSchema:async(_p,_l,m)=>shiftWrites.push(String(m)),saveMatchInfo:async data=>{writes.push({info:data});return {};}};
+  w.DB={getPool:async()=>({active:!closed,teams:1,matches:3,players_on_field:2,periods:1,period_time:2,sub_time:60}),listPlayers:async()=>[1,2,3,4,5].map(id=>({id,full_name:'Player '+id})),listCoaches:async()=>[{id:20,full_name:'Coach'}],listPlayerCoachMap:async()=>[],listPoolMatchPlan:async()=>[1,2,3].map(match_no=>({lag_no:1,match_no})),listPoolTeamMatchConfigs:async()=>clone([...configs.values()]),getPoolTeamMatchConfig:async(_p,_l,m)=>clone(configs.get(String(m))),getLineup:async id=>{if(deferredCompare){const deferred=deferredCompare;deferredCompare=null;await deferred.promise;}return clone(entries.get(id)||[]);},lineupBase:async(config,lineup)=>clone({config,lineup}),listShiftSchema:async(_p,_l,m)=>started.has(String(m))?[{done:true}]:[],saveFullLineup:async(config,players,coaches,base)=>{if(uncertain)throw Object.assign(Error('Det går inte att bekräfta sparningen ännu. Dina val finns kvar.'),{lineupUnconfirmed:true});if(failing)throw Error('Synthetic save failure');if(conflicting)throw Error('Konflikt: laguppställningen har ändrats av en annan användare');assert(base);writes.push(clone({config,players,coaches}));const row={id:100+config.match_no,...config};configs.set(String(config.match_no),row);entries.set(row.id,players.map((person_id,i)=>({id:3000+i,person_type:'player',person_id,sort_order:i+1})));return {recovered,base:clone({config:row,lineup:entries.get(row.id)})};},saveCoachSelection:async()=>{},saveShiftSchema:async(_p,_l,m)=>{shiftWrites.push(String(m));afterShiftSave?.(String(m));},saveMatchInfo:async data=>{writes.push({info:data});return {};}};
   w.DB.getMatchViewSnapshot=async(poolId,lagNo,matchNo,options)=>{
    preflight.push(clone({poolId,lagNo,matchNo,options}));
    return {config:clone(configs.get(String(matchNo))),configs:clone([...configs.values()]),shifts:started.has(String(matchNo))?[{done:true}]:[]};
@@ -150,4 +150,19 @@ test('per-match edits persist, Match 1 fills untouched matches and failed drafts
  p.w.close();closed=false;started.clear();configs.set('3',{id:103,lag_no:1,match_no:3,opponent:'Opponent 3'});entries.set(103,[]);
  p=await page('1');p.$('lineupEditButton').click();p.change('lineupPlayer1','5');const before=writes.length,manualSecond=clone(entries.get(102));await p.save();assert.equal(writes.length,before+2);assert.deepEqual(writes.slice(before).map(x=>x.config.match_no),[1,3]);assert.equal(entries.get(103)[0].person_id,5);assert.deepEqual(clone(entries.get(102)),manualSecond,'separately edited Match 2 keeps its players');assert.equal(configs.get('3').opponent,'Opponent 3');
  await p.select(3);assert.equal(p.$('lineupPlayer1').value,'5');assert.doesNotMatch(p.$('lineupMsg').textContent,/Tryck Spara för att använda/);p.w.close();p=await page('3');assert.equal(p.$('lineupPlayer1').value,'5');
+
+ // Match 3 was initially empty but another coach fills it while Match 1
+ // is saving its shifts. The inheritance reads must start after that write.
+ p.w.close();configs.set('3',{id:103,lag_no:1,match_no:3,opponent:'Opponent 3'});entries.set(103,[]);
+ p=await page('1');p.$('lineupEditButton').click();p.change('lineupPlayer1','4');
+ const concurrent=[{id:533,person_type:'player',person_id:5,sort_order:1},{id:534,person_type:'player',person_id:3,sort_order:2}];
+ afterShiftSave=n=>{if(n==='1'){
+   entries.set(103,clone(concurrent));
+   configs.set('3',{...configs.get('3'),goalie_player_id:1,player_count:2});
+ }};
+ const beforeConcurrent=writes.length;
+ await p.save();afterShiftSave=null;
+ assert.match(p.$('lineupMsg').textContent,/sparad för Match 1/);
+ assert.deepEqual(writes.slice(beforeConcurrent).map(x=>x.config.match_no),[1]);
+ assert.deepEqual(entries.get(103),concurrent,'a concurrent independent lineup remains untouched');
 });

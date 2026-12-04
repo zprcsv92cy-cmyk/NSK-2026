@@ -2085,28 +2085,33 @@ window.NSK2App = (() => {
       if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,latestShifts,firstMatchPool);else if(latestShifts.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
       lineupSaveFailed=false;
       if(firstMatchPool){
-        // Re-read the plan after the shift write to see any new match settings.
-        const [pool, savedPlan]=await Promise.all([
-          firstMatchPool,
-          DB.listPoolMatchPlan?DB.listPoolMatchPlan(poolId):Promise.resolve(null)
-        ]);
-        const plan=savedPlan||Array.from({length:Number(pool.matches)},(_,i)=>({lag_no:Number(lagNo),match_no:i+1}));
-        const remainingMatches=plan.filter(r=>Number(r.lag_no)===Number(lagNo)&&Number(r.match_no)>1);
-        // Bound concurrent reads to avoid overloading the API. Keep writes ordered
-        // so a failed save stops propagation without racing later match updates.
-        for(let offset=0;offset<remainingMatches.length;offset+=3){
-          const batch=remainingMatches.slice(offset,offset+3);
-          const prepare=()=>Promise.all(batch.map(async item=>{
-            const n=Number(item.match_no);
-            const [target,shifts]=await Promise.all([
-              DB.getPoolTeamMatchConfig(poolId,lagNo,n),
-              DB.listShiftSchema(poolId,lagNo,n)
-            ]);
-            if(shifts.some(x=>x.done))return {n,shifts,skip:true};
-            const existing=target?.id?await DB.getLineup(target.id):[];
-            return {n,target,shifts,existing};
-          }));
-          const prepared=await (DB.withReadSnapshot?DB.withReadSnapshot(prepare):prepare());
+        const batchSize=3;
+        const read=fn=>DB.withReadSnapshot?DB.withReadSnapshot(fn):fn();
+        const prepare=batch=>Promise.all(batch.map(async item=>{
+          const n=Number(item.match_no);
+          const [target,shifts]=await Promise.all([
+            DB.getPoolTeamMatchConfig(poolId,lagNo,n),
+            DB.listShiftSchema(poolId,lagNo,n)
+          ]);
+          if(shifts.some(x=>x.done))return {n,shifts,skip:true};
+          const existing=target?.id?await DB.getLineup(target.id):[];
+          return {n,target,shifts,existing};
+        }));
+        // Keep the post-write refresh. The plan and the first batch can share
+        // their fresh team/config reads because no write happens between them.
+        const {pool,remainingMatches,firstBatch}=await read(async()=>{
+          const [pool,savedPlan]=await Promise.all([
+            firstMatchPool,
+            DB.listPoolMatchPlan?DB.listPoolMatchPlan(poolId):Promise.resolve(null)
+          ]);
+          const plan=savedPlan||Array.from({length:Number(pool.matches)},(_,i)=>({lag_no:Number(lagNo),match_no:i+1}));
+          const remainingMatches=plan.filter(r=>Number(r.lag_no)===Number(lagNo)&&Number(r.match_no)>1);
+          return {pool,remainingMatches,firstBatch:await prepare(remainingMatches.slice(0,batchSize))};
+        });
+        // Keep writes ordered and later batches fresh; the read scope is always
+        // closed before validation or any lineup/coach/shift write.
+        for(let offset=0;offset<remainingMatches.length;offset+=batchSize){
+          const prepared=offset===0?firstBatch:await read(()=>prepare(remainingMatches.slice(offset,offset+batchSize)));
           for(const {n,target,shifts,existing,skip} of prepared){
           // Completed shifts must never be overwritten by lineup inheritance.
           if(skip)continue;
