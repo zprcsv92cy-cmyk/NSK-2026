@@ -1,6 +1,7 @@
 import {handleRememberedDevice,rememberedAccess} from './remembered-devices.js';
 import {handleTeamChatPush,sendTeamChatPush} from './team-chat-push.js';
 import {handleTeamChat} from './team-chat.js';
+import {chatBadgeRoute} from './team-chat-badge.js';
 import {handleNavigationPreferences} from './navigation-preferences.js';
 import {PRIMARY_ADMIN_ID,PRIMARY_ADMIN_EMAIL,ALL_ACCOUNT_PERMISSIONS,withPrimaryAdministrator,isPrimaryAdministrator} from './primary-administrator.js';
 import {issuePasswordReset,accountEmailEnabled,sendAccountLink,accountRateLimit,passwordHash} from './account-recovery.js';
@@ -108,6 +109,7 @@ export async function handleTeamAuth(request, env, ctx) {
   if(path === '/api/auth/team-chat-push')return handleTeamChatPush(request,env,await identity(db,request),json);
   if(path === '/api/auth/team-chat'){
     const actor=await identity(db,request);
+    if(url.searchParams.get("badge")==="1")return chatBadgeRoute(db,actor,request,json);
     return handleTeamChat(request,db,actor,json,message=>{
       if(ctx?.waitUntil)ctx.waitUntil(sendTeamChatPush(env,actor.user.id,message).catch(()=>{}));
     });

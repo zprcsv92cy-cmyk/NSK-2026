@@ -17,6 +17,9 @@ test('Lagchatt renders safe text, shares a selected PDF and uses separate camera
  const row={id:1,text:'<img src=x onerror=alert(1)>',author:'En ledare',sent_at:'2026-12-01T10:00:00Z',mine:false};
  w.fetch=async (url,options)=>{
   assert.equal(new URL(url).pathname,'/api/auth/team-chat');
+  if(new URL(url).searchParams.has('badge')){
+   const last=JSON.parse(options.body).seen;return Response.json({ok:true,badge:{account:own.id,seen:last,latest:last,count:0}});
+  }
   if(options.method==='POST'){
    const data=JSON.parse(options.body);sent.push(data);
    if(data.text)await new Promise(resolve=>{finishSend=resolve;});

@@ -1,4 +1,5 @@
 import {buildPushPayload} from './vendor/chat-web-push.mjs';
+import {chatBadgeState} from './team-chat-badge.js';
 const TEAM='NSK Team 18';
 const valid=actor=>actor?.permissions?.includes('read')&&actor.memberships?.some(m=>m.team_id===TEAM);
 function pushEndpoint(raw){
@@ -42,7 +43,7 @@ export async function handleTeamChatPush(request,env,actor,json){
 export async function sendTeamChatPush(env,sender,message,transport=fetch){
  const publicKey=env.NSK_CHAT_PUSH_PUBLIC_KEY,privateKey=env.NSK_CHAT_PUSH_PRIVATE_KEY;
  if(!publicKey||!privateKey)return;
- const rows=(await env.AUTH_DB.prepare(`SELECT p.endpoint,p.p256dh,p.auth,p.show_text
+ const rows=(await env.AUTH_DB.prepare(`SELECT p.endpoint,p.p256dh,p.auth,p.show_text,p.user_id
   FROM auth_team_chat_push p JOIN auth_users u ON u.id=p.user_id AND u.disabled=0
   JOIN auth_team_memberships m ON m.user_id=p.user_id AND m.team_id=?
   JOIN auth_user_permissions run ON run.user_id=p.user_id AND run.permission='read'
@@ -52,10 +53,14 @@ export async function sendTeamChatPush(env,sender,message,transport=fetch){
    const endpoint=pushEndpoint(row.endpoint);if(!endpoint)return;
    const title='NSK · Lagchatt',body=row.show_text&&message.text
      ?[...message.text.replace(/\s+/g,' ').trim()].slice(0,125).join(''):'Nytt meddelande i lagchatten.';
-   const payload=await buildPushPayload({data:JSON.stringify({title,body}),options:{ttl:300}},
+   const badge=await chatBadgeState(env.AUTH_DB,row.user_id).catch(()=>null);
+   const payload=await buildPushPayload({data:JSON.stringify({title,body,...(badge?{badge}:{})}),options:{ttl:300}},
       {endpoint,keys:{auth:row.auth,p256dh:row.p256dh},expirationTime:null},
       {subject:'https://nsk18.pages.dev',publicKey,privateKey});
-   const response=await transport(endpoint,{...payload,redirect:'error',signal:AbortSignal.timeout(6000)});
+   // The existing Workers runtime does not support redirect:"error". Never follow redirects.
+   const headers=new Headers(payload.headers);
+   headers.delete('Content-Length');
+   const response=await transport(endpoint,{method:'POST',headers,body:payload.body,redirect:'manual',signal:AbortSignal.timeout(6000)});
    if(response.status===404||response.status===410)await env.AUTH_DB.prepare('DELETE FROM auth_team_chat_push WHERE endpoint=? AND auth=?').bind(endpoint,row.auth).run();
   }));
  }

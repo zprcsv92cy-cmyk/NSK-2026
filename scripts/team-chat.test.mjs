@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {hkdfSync,createDecipheriv} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {fixture} from './helpers/auth-d1-fixture.mjs';
 import auth from '../worker/production-entry.js';
 async function setup(t){
  const f=await fixture(t);const env={...f.env,NSK_PAGES_MIGRATION_ENABLED:'true'};
  for(const sql of readFileSync(new URL('../migrations/20261202_team_chat.sql',import.meta.url),'utf8').split(';').filter(s=>s.trim()))await f.db.prepare(sql).run();
+ await f.db.prepare(readFileSync(new URL('../migrations/20261205_team_chat_seen.sql',import.meta.url),'utf8').trim()).run();
  const call=(method,token,body,search='',origin='https://nsk18.pages.dev')=>auth.fetch(new Request('https://auth.test/api/auth/team-chat'+search,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),Origin:origin,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env);
  return {...f,call};
 }
@@ -101,12 +103,46 @@ test('push delivery encrypts the opted-in device payload and never uses an unaut
  for(const [uri,id] of [[endpoint,f.user],['https://arbitrary.invalid/',f.user],['https://web.push.apple.com/test-sender',f.root]]){
   await f.db.prepare('INSERT INTO auth_team_chat_push(endpoint,user_id,p256dh,auth,show_text) VALUES(?,?,?,?,?)').bind(uri,id,p256dh,auth,1).run();
  }
+ const mine={text:'Eget meddelande',client_id:crypto.randomUUID()};
+ const incoming={text:'Från annan ledare',client_id:crypto.randomUUID()};
+ assert.equal((await f.call('POST',f.tokens.user,mine)).status,200);
+ assert.equal((await f.call('POST',f.tokens.root,incoming)).status,200);
  const requests=[];await sendTeamChatPush({...f.env,NSK_CHAT_PUSH_PUBLIC_KEY:publicKey,NSK_CHAT_PUSH_PRIVATE_KEY:jwk.d},f.root,{text:'Privat testtext'},async(url,params)=>{
   requests.push(url);const headers=new Headers(params.headers);
   assert.equal(headers.get('content-encoding'),'aes128gcm');
+  assert.equal(params.redirect,'manual');
+  assert.equal(params.method,'POST');
   assert.match(headers.get('authorization'),/^vapid /);
   assert(!Buffer.from(params.body).includes(Buffer.from('Privat testtext')));
+  const wire=Buffer.from(params.body),offset=21+wire[20],peerBytes=wire.subarray(21,offset),salt=wire.subarray(0,16);
+  const peer=await crypto.subtle.importKey('raw',peerBytes,{name:'ECDH',namedCurve:'P-256'},false,[]);
+  const dh=await crypto.subtle.deriveBits({name:'ECDH',public:peer},userKeys.privateKey,256);
+  const ikm=hkdfSync('sha256',dh,Buffer.from(auth,'base64url'),Buffer.concat([Buffer.from('WebPush: info\0'),Buffer.from(p256dh,'base64url'),peerBytes]),32);
+  const key=hkdfSync('sha256',ikm,salt,'Content-Encoding: aes128gcm\0',16);
+  const nonce=hkdfSync('sha256',ikm,salt,'Content-Encoding: nonce\0',12);
+  const dec=createDecipheriv('aes-128-gcm',Buffer.from(key),Buffer.from(nonce));dec.setAuthTag(wire.subarray(-16));
+  const plain=Buffer.concat([dec.update(wire.subarray(offset,-16)),dec.final()]);let end=plain.length-1;while(plain[end]===0)end--;
+  const decoded=JSON.parse(plain.subarray(0,end));
+  assert.equal(plain[end],2);
+  assert.equal(decoded.body,'Privat testtext');
+  assert.deepEqual(decoded.badge,{account:f.user,seen:0,latest:2,count:1});
   return new Response(null,{status:201});
  });
  assert.deepEqual(requests,[endpoint]);
+});
+test('badge and chat share an account-scoped, monotonic read receipt',async t=>{
+ const f=await setup(t);
+ const send=token=>f.call('POST',token,{text:'Testmeddelande',client_id:crypto.randomUUID()});
+ assert.equal((await send(f.tokens.user)).status,200);
+ const first=(await(await send(f.tokens.root)).json()).message.id;
+ const last=(await(await send(f.tokens.root)).json()).message.id;
+ const get=async token=>(await(await f.call('GET',token,null,'?badge=1')).json()).badge;
+ const read=async n=>(await(await f.call('POST',f.tokens.user,{seen:n},'?badge=1')).json()).badge;
+ assert.equal((await f.call('GET',null,null,'?badge=1')).status,401);
+ assert.equal((await get(f.tokens.user)).count,2);
+ assert.equal((await get(f.tokens.root)).count,1);
+ assert.equal((await read(last)).count,0);
+ assert.equal((await read(first)).seen,last);
+ await send(f.tokens.root);
+ assert.equal((await get(f.tokens.user)).count,1);
 });

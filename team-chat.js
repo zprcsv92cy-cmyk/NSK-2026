@@ -97,12 +97,29 @@
   const records=new Map(), rendered=new Map();
   const current=()=>!!token&&window.Auth?.getToken()===token&&window.Auth?.activeTeam()==='NSK Team 18';
   const visible=()=>!document.hidden&&window.NSKShellActive!==false;
+  function postChatIconBadge(badge,clear=false){
+ const sw=navigator.serviceWorker;
+ try{
+  if(sw?.controller){sw.controller.postMessage({type:'nsk-chat-icon-badge',badge,clear});return;}
+  if(clear)Promise.resolve(navigator.clearAppBadge?.()).catch(()=>{});
+  else if(badge&&Number.isSafeInteger(badge.count))Promise.resolve(navigator.setAppBadge?.(badge.count)).catch(()=>{});
+ }catch{}
+}
+  let confirmedSeen=0, syncSeenPending=false;
+  function syncSeen(latest){
+    if(syncSeenPending||latest<=confirmedSeen)return;
+    syncSeenPending=true;
+    void request('?badge=1',{seen:latest}).then(data=>{
+      if(current()&&data.badge?.account===Auth.getSession()?.user?.id){confirmedSeen=latest;postChatIconBadge(data.badge);}
+    }).catch(()=>{}).finally(()=>{syncSeenPending=false;});
+  }
   function markSeen(){
     if(!visible()||!current())return;
     const ids=[...records.keys()];if(!ids.length)return;
     const key='nsk_chat_seen_v1:'+Auth.getSession()?.user?.id;
     const latest=Math.max(...ids);
     try{if(latest>Number(localStorage.getItem(key)||0))localStorage.setItem(key,String(latest));}catch{}
+    syncSeen(latest);
     try{(window.NSKShellHost?window.parent:window).dispatchEvent(new Event('nsk:chat-seen'));}catch{}
   }
   function enable(){

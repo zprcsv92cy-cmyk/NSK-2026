@@ -24,7 +24,7 @@ const productionAuth = {
       return new Response(null, {status:204, headers});
     }
     if (!methods.split(',').includes(request.method)) return new Response('Method not allowed', {status:405, headers});
-    const maximum=path==='/api/auth/team-chat'?1400000:8192;
+    const maximum=path==='/api/auth/team-chat'&&new URL(request.url).searchParams.get('badge')!=='1'?1400000:8192;
     if(Number(request.headers.get('Content-Length')||0)>maximum)return new Response('Request too large',{status:413,headers});
     if(request.body&&['POST','PUT','PATCH','DELETE'].includes(request.method)){
       const reader=request.body.getReader(),chunks=[];let size=0;
