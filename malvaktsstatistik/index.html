@@ -78,7 +78,7 @@
 
     <section class="card">
       <h2>Spelade matcher</h2>
-      <p class="small">Avslutade poolspel räknas från sparade uppställningar. I pågående matcher räknas genomförda byten. Planerade matcher räknas inte.</p>
+      <p class="small">Avslutade poolspel räknas från sparade uppställningar. I pågående matcher räknas genomförda byten. Planerade matcher räknas inte. Tryck på totalsiffran för att se matcherna bakom den.</p>
       <div id="goalieStatsList"></div>
     </section>
 
@@ -113,6 +113,10 @@
     </section>
 
     <div id="appError" class="small"></div>
+<script>
+  document.write('<link rel="stylesheet" href="../nsk-stats-details.css?v='+window.NSK_VERSION+'">');
+  document.write('<script src="../nsk-stats-details.js?v='+window.NSK_VERSION+'"><\/script>');
+</script>
 <script>
   document.write('<script src="../auth.js?v=' + window.NSK_VERSION + '"><\/script>');
   document.write('<script src="../db.js?v=' + window.NSK_VERSION + '"><\/script>');

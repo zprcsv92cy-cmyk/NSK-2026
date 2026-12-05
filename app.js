@@ -3543,8 +3543,17 @@ window.NSK2App = (() => {
     if (!list) return;
 
     try {
-      const stats = await DB.listPlayerMatchStats();
-      list.innerHTML = stats.length ? `<table class="player-match-stats"><thead><tr><th scope="col">Namn</th><th scope="col">Totalt</th><th scope="col">Utespelare</th><th scope="col">Målvakt</th></tr></thead><tbody>${stats.map(r=>`<tr><th scope="row">${esc(r.name)}</th><td><strong>${r.total_matches}</strong></td><td>${r.player_matches}</td><td>${r.goalie_matches}</td></tr>`).join('')}</tbody></table>` : '<p>Inga spelare registrerade.</p>';
+      const view = window.NSKStatsDetails;
+      const team = window.Auth?.activeTeam?.();
+      const token = window.Auth?.getToken?.();
+      const allowed=()=>list.isConnected&&window.Auth?.activeTeam?.()===team&&window.Auth?.getToken?.()===token;
+      const stats = await DB.listPlayerMatchStats(!!view);
+      if(!allowed())return;
+      list.innerHTML = stats.length ? `<table class="player-match-stats"><thead><tr><th scope="col">Namn</th><th scope="col">Totalt</th><th scope="col">Utespelare</th><th scope="col">Målvakt</th></tr></thead><tbody>${stats.map(r=>`<tr><th scope="row">${esc(r.name)}</th><td data-stats-player="${r.id}"><strong>${r.total_matches}</strong></td><td>${r.player_matches}</td><td>${r.goalie_matches}</td></tr>`).join('')}</tbody></table>` : '<p>Inga spelare registrerade.</p>';
+      if(view)for(const r of stats){
+        const cell=list.querySelector('[data-stats-player="'+Number(r.id)+'"]');
+        cell?.replaceChildren(view.button(String(r.total_matches),r,{allowed},'Visa matchunderlag för '+r.name+' ('+r.total_matches+' matcher)'));
+      }
     } catch (err) {
       setText("appError", err?.message || String(err));
     }

@@ -55,7 +55,7 @@ test('queued training saves snapshot group and goalie arrays',()=>{
 test('failed shared save blocks subsequent writes and date changes',()=>{
  assert.match(js,/let saveBlocked=false/);
  assert.match(js,/saveBlocked=true/);
- assert.match(js,/if\(saveBlocked\)throw Error/);
+ assert.match(js,/if\(saveBlocked\)return/);
  assert.match(js,/if\(saveBlocked\)\{/);
 });
 

@@ -24,6 +24,7 @@
     if(rows.some(row=>row.done))return ['ready','Pågår'];
     return ['ready','Bytesschema klart'];
   }
+  window.NSKCalendarMatchReadiness={describe};
   const active=new WeakSet();
   const selector='details[data-readiness-pool]';
   function paint(node,state,text,action){

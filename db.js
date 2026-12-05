@@ -298,9 +298,9 @@ window.DB = (() => {
     }
     return [...matches.values()];
   }
-  async function listPlayerMatchStats(){return withReadSnapshot(listPlayerMatchStatsData);}
-  async function listPoolSelectionStats(date){return withReadSnapshot(()=>listPlayerMatchStatsData(date));}
-  async function listPlayerMatchStatsData(selectionDate){
+  async function listPlayerMatchStats(details=false){return withReadSnapshot(()=>listPlayerMatchStatsData(undefined,details===true));}
+  async function listPoolSelectionStats(date,details=false){return withReadSnapshot(()=>listPlayerMatchStatsData(date,details===true));}
+  async function listPlayerMatchStatsData(selectionDate,details=false){
     const team=await teamId();
     const [pools,players,configs,shifts]=await Promise.all([listPools({statsTracking:true}),listPlayers(),rows('matchkonfiguration',team),rows('bytesschema',team)]);
     const owned=new Map(pools.filter(p=>!p.deleting&&(!selectionDate||(!p.removed&&!p.removedPermanent&&p.pool_date&&p.pool_date<=selectionDate))).map(p=>[Number(p.id),p]));
@@ -326,6 +326,11 @@ window.DB = (() => {
         if(!result.has(player))return;
         const stats=result.get(player);
         stats[role]++;
+        if(details)(stats.match_details||=[]).push({
+          date:pool.pool_date||null,pool:pool.title||'',opponent:r.Motståndare||'',
+          lag:num(r.Lagnummer,1),match:num(r.Matchnummer,1),role,
+          basis:pool.active?'shifts':played.has(k)?'lineup':'legacy'
+        });
         if(selectionDate&&(!stats.last_match||pool.pool_date>stats.last_match))stats.last_match=pool.pool_date;
       }
       record(goalie,'goalie_matches');

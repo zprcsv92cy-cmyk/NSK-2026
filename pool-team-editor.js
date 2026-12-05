@@ -45,6 +45,12 @@
  const includeFuture=document.getElementById('poolIncludeFutureTraining');
  const futureStatus=document.getElementById('poolFutureTrainingStatus');
  const submit=settings.querySelector('button[type="submit"]');
+ function scoreButton(player,source,attendance=countedAttendance()){
+  return window.NSKStatsDetails?.button('Visa poängunderlag',player,{
+   attendance,summary:scoreLabel(player)+' · '+describeScore(player),
+   allowed:()=>source===history&&source.current===session()&&section.isConnected&&!form.hidden
+  },'Visa poängunderlag för '+player.name);
+ }
  let history;
  function session(){return JSON.stringify([Auth.activeTeam(),Auth.getToken()]);}
  async function init(){
@@ -56,8 +62,8 @@
   const attendance=[];
   for(let offset=0;offset<dates.length;offset+=8){
    const batch=await Promise.all(dates.slice(offset,offset+8).map(SharedTraining.get));
-   for(const {session} of batch){
-    if(session?.selected?.length)attendance.push(new Set(session.selected.map(String)));
+   for(const [index,{session}] of batch.entries()){
+    if(session?.selected?.length)attendance.push({date:dates[offset+index],players:new Set(session.selected.map(String))});
    }
   }
   return attendance;
@@ -82,7 +88,7 @@
   const baseline=candidates.length?candidates:history.players;
   const least=Math.min(...baseline.map(player=>player.total_matches));
   return history.players.map(player=>{
-   const present=attendance.filter(training=>training.has(String(player.id))).length;
+   const present=attendance.filter(training=>training.players.has(String(player.id))).length;
    const rotation=Math.max(0,100-20*Math.max(0,player.total_matches-least));
    const matchPoints=trainingCount?7*rotation:rotation;
    const trainingPoints=300*present;
@@ -114,6 +120,13 @@
    const player=scores.get(checkbox.value);
    row.querySelector('[data-player-name]').textContent=player.name+' · '+scoreLabel(player);
    row.querySelector('[data-player-detail]').textContent=describeScore(player);
+   const detailButton=row.querySelector('[data-player-underlag]');
+   if(detailButton){
+    const wasFocused=detailButton.contains(focused);
+    const trigger=scoreButton(player,history);
+    detailButton.replaceChildren(...(trigger?[trigger]:[]));
+    if(wasFocused)trigger?.focus({preventScroll:true});
+   }
    return {row,checkbox,player};
   });
   rows.sort((a,b)=>Number(b.checkbox.checked)-Number(a.checkbox.checked)||
@@ -136,7 +149,7 @@
   try{
    const current=session();
    const date=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Stockholm'});
-   const [players,training]=await Promise.all([DB.listPoolSelectionStats(date),trainingHistory(date)]);
+   const [players,training]=await Promise.all([DB.listPoolSelectionStats(date,!!window.NSKStatsDetails),trainingHistory(date)]);
    if(current!==session()||!section.isConnected)return;
    history={current,players,...training};
    choices.replaceChildren(...[...players].sort((a,b)=>a.name.localeCompare(b.name,'sv')).map(player=>{
@@ -152,7 +165,10 @@
     const detail=document.createElement('div');
     detail.className='small';
     detail.dataset.playerDetail='';
-    row.append(label,detail);
+    const underlag=document.createElement('div');
+    if(window.NSKStatsDetails){underlag.className='nsk-stats-score';underlag.dataset.playerUnderlag='';}
+    else underlag.hidden=true;
+    row.append(label,detail,underlag);
     return row;
    }));
    status.textContent=players.length
@@ -329,6 +345,8 @@
   function smallestTeam(){
    return groups.slice(0,teams).reduce((smallest,group,index)=>group.list.children.length<groups[smallest].list.children.length?index:smallest,0);
   }
+  const resultAttendance=countedAttendance();
+  const resultHistory=history;
   function renderPlayer(player,destination){
    const row=document.createElement('li');
    const name=document.createElement('strong');
@@ -337,6 +355,8 @@
    detail.className='small';
    detail.textContent=describeScore(player);
    row.append(name,detail);
+   const underlag=scoreButton(player,resultHistory,resultAttendance);
+   if(underlag){underlag.classList.add('nsk-stats-score');row.append(underlag);}
    const move=document.createElement('select');
    move.setAttribute('aria-label','Flytta '+player.name);
    groups.forEach(({name},groupIndex)=>{

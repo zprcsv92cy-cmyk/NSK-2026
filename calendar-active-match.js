@@ -47,6 +47,7 @@
    button.append(label);button.addEventListener('click',()=>void open(m));actions.append(button);
   }
   root.hidden=!matches.length&&!status.textContent;
+  window.dispatchEvent(new Event("nsk:calendar-live-changed"));
  }
  async function refresh(force=false){
   if(!root||opening||!visible()||!sameScope(scope)||typeof window.DB?.readCalendarMatchReadiness!=='function')return;
@@ -60,7 +61,7 @@
   paint(checks.flatMap((r,i)=>r.status==='fulfilled'&&Number(r.value?.pool?.id)===ids[i]?liveMatches(r.value,today):[]));
  }
  async function open(candidate){
-  if(opening||!sameScope(scope)||!shown.some(m=>m.poolId===candidate.poolId&&m.lag===candidate.lag&&m.match===candidate.match))return;
+  if(opening||!candidate||!sameScope(scope)||!shown.some(m=>m.poolId===candidate.poolId&&m.lag===candidate.lag&&m.match===candidate.match))return false;
   const activeScope=scope;opening=true;request++;
   for(const button of actions.children)button.disabled=true;
   status.textContent='Kontrollerar matchen…';
@@ -72,12 +73,12 @@
    const {poolId,lag,match}=current;
    sessionStorage.setItem('nsk2_pool_id',String(poolId));sessionStorage.setItem('nsk2_lag_nr',String(lag));sessionStorage.setItem('nsk2_match_no',String(match));
    status.textContent='';
-   (window.NSKNavigate||((url)=>location.assign(url)))('../matchvy/');
+   (window.NSKNavigate||((url)=>location.assign(url)))('../matchvy/');return true;
   }catch{status.textContent='Kunde inte bekräfta matchen. Försök igen.';}
   finally{opening=false;for(const button of actions.children)button.disabled=false;}
  }
  function setPools(data){if(!root)return;scope=identity();pools=Array.isArray(data)?data:[];request++;status.textContent='';paint([]);void refresh(true);}
- window.NSKCalendarActiveMatch={liveMatches,setPools};
+ window.NSKCalendarActiveMatch={liveMatches,setPools,open,shown:()=>shown.slice()};
  if(!root)return;
  window.addEventListener('focus',()=>void refresh());
  document.addEventListener('nsk:shell-visible',()=>void refresh(true));
