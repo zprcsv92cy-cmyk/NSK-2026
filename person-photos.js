@@ -44,9 +44,34 @@
  }
  async function compress(file){
   if(!file||!file.type.startsWith('image/')||file.size>25*1024*1024)throw Error('Välj en bild på högst 25 MB.');
-  const url=URL.createObjectURL(file);let image;try{image=new Image();image.src=url;await image.decode();if(!image.naturalWidth||!image.naturalHeight)throw Error();const canvas=document.createElement('canvas');canvas.width=canvas.height=384;const ctx=canvas.getContext('2d');if(!ctx)throw Error();ctx.fillStyle='#ffffff';ctx.fillRect(0,0,384,384);const side=Math.min(image.naturalWidth,image.naturalHeight);ctx.drawImage(image,(image.naturalWidth-side)/2,(image.naturalHeight-side)/2,side,side,0,0,384,384);
-   for(const quality of [.82,.7,.58,.46,.34]){const encoded=canvas.toDataURL('image/jpeg',quality).split(',')[1];if(encoded&&encoded.length<=131072)return encoded;}throw Error('Bilden kunde inte komprimeras tillräckligt.');
-  }catch(error){throw Error(error.message?.includes('komprimeras')?error.message:'Bilden kunde inte öppnas. Prova en JPEG- eller PNG-bild.');}finally{URL.revokeObjectURL(url);}
+  const url=URL.createObjectURL(file);
+  try{
+   const image=new Image();image.src=url;await image.decode();
+   const w=image.naturalWidth,h=image.naturalHeight,longest=Math.max(w,h);
+   if(!w||!h)throw Error();
+   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+   if(!ctx)throw Error();
+   let lastSize=0;
+   // Use the existing JPEG storage limit. Retain the framing and do not invent pixels.
+   for(const maxEdge of [512,448,384]){
+    const edge=Math.min(longest,maxEdge);
+    if(edge===lastSize)continue;
+    lastSize=edge;
+    canvas.width=Math.max(1,Math.round(w*edge/longest));
+    canvas.height=Math.max(1,Math.round(h*edge/longest));
+    ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    for(const quality of edge<=384?[.9,.8,.69,.58,.46,.34]:[.9,.8,.69,.58]){
+     const data=canvas.toDataURL('image/jpeg',quality);
+     if(!data.startsWith('data:image/jpeg;base64,'))continue;
+     const encoded=data.split(',')[1];
+     if(encoded&&encoded.length<=131072)return encoded;
+    }
+   }
+   throw Error('Bilden kunde inte komprimeras tillräckligt.');
+  }catch(error){throw Error(error.message?.includes('komprimeras')?error.message:'Bilden kunde inte öppnas. Prova en JPEG- eller PNG-bild.');}
+  finally{URL.revokeObjectURL(url);}
  }
  window.PersonPhotos={mount,get,save,gallery,blobUrl,refresh,compress,reset};
  window.addEventListener('nsk:session-changed',reset);window.addEventListener('nsk:team-changed',reset);
