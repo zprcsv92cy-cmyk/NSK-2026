@@ -48,7 +48,48 @@
    for(const quality of [.82,.7,.58,.46,.34]){const encoded=canvas.toDataURL('image/jpeg',quality).split(',')[1];if(encoded&&encoded.length<=131072)return encoded;}throw Error('Bilden kunde inte komprimeras tillräckligt.');
   }catch(error){throw Error(error.message?.includes('komprimeras')?error.message:'Bilden kunde inte öppnas. Prova en JPEG- eller PNG-bild.');}finally{URL.revokeObjectURL(url);}
  }
- window.PersonPhotos={mount,get,save,gallery,blobUrl,refresh,compress,reset};
+ async function prepareFullUpload(file){
+  const photo=await compress(file);
+  const url=URL.createObjectURL(file);
+  try{
+   const img=new Image();img.src=url;await img.decode();
+   const w=img.naturalWidth,h=img.naturalHeight,longest=Math.max(w,h);
+   if(longest<=384)return {photo,full:null};
+   const cvs=document.createElement('canvas'),ctx=cvs.getContext('2d',{alpha:false});
+   if(!ctx)return {photo,full:null};
+   let previous=0;
+   for(const maxEdge of [1600,1440,1280,1024,800]){
+    const edge=Math.min(longest,maxEdge);
+    if(edge===previous)continue;previous=edge;
+    cvs.width=Math.max(1,Math.round(w*edge/longest));cvs.height=Math.max(1,Math.round(h*edge/longest));
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,cvs.width,cvs.height);
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    ctx.drawImage(img,0,0,cvs.width,cvs.height);
+    for(const q of [.9,.82,.74,.66,.58,.5]){
+     const data=cvs.toDataURL('image/jpeg',q);
+     const full=data.startsWith('data:image/jpeg;base64,')?data.slice(23):null;
+     if(full&&full.length<=245760)return {photo,full};
+    }
+   }
+   return {photo,full:null};
+  }catch{return {photo,full:null};}
+  finally{URL.revokeObjectURL(url);}
+ }
+ const fullPath=(kind,id)=>'/api/person-photo-full?kind='+encodeURIComponent(kind)+'&person_id='+encodeURIComponent(id);
+ async function storeFull(team,kind,id,prepared){
+  if(!prepared?.full)return false;
+  const before=ensureSession(),epoch=generation;
+  const sha=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(prepared.photo));
+  if(before!==token()||epoch!==generation||!before)return false;
+  const digest=Array.from(new Uint8Array(sha),c=>c.toString(16).padStart(2,'0')).join('');
+  await request(fullPath(kind,id),team,{digest,photo:prepared.full});
+  return true;
+ }
+ async function fetchFull(team,kind,id,image='profile'){
+  const data=await request(fullPath(kind,id)+'&image='+encodeURIComponent(image),team);
+  return data.photo?blobUrl(data.photo):null;
+ }
+ window.PersonPhotos={mount,get,save,gallery,blobUrl,refresh,compress,prepareFullUpload,storeFull,fetchFull,reset};
  window.addEventListener('nsk:session-changed',reset);window.addEventListener('nsk:team-changed',reset);
  const refreshMounted=()=>{ensureSession();if(document.hidden||!session)return;const teams=new Set([...mounted].map(image=>JSON.parse(image.dataset.personPhoto)[0]));for(const team of teams)void refresh(team,true).catch(()=>{});};
  window.addEventListener('focus',refreshMounted);document.addEventListener('visibilitychange',refreshMounted);

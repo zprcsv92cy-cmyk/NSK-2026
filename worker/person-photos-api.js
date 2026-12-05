@@ -1,3 +1,4 @@
+import {handleAuthorizedFullPhoto} from './person-photo-full.mjs';
 import {createPersonalRosterIdentityVerifier} from './personal-roster-identity-adapter.js';
 import {mapTrustedMembershipsToLegacyTeams} from './production-team-id-map.js';
 import {authorizeTeamFeature} from './team-authorization-policy.js';
@@ -27,13 +28,13 @@ async function readBody(request){
 }
 export function createPersonPhotosHandler(env,listTeams,{verifyIdentity=createPersonalRosterIdentityVerifier(env),readPerson}={}){
  return async request=>{
-  const url=new URL(request.url),manifest=url.pathname==='/api/person-photos';
-  if(!manifest&&url.pathname!=='/api/person-photo')return reply(404,{ok:false,error:'Okänd adress'});
+  const url=new URL(request.url),manifest=url.pathname==='/api/person-photos',full=url.pathname==='/api/person-photo-full';
+  if(!manifest&&!full&&url.pathname!=='/api/person-photo')return reply(404,{ok:false,error:'Okänd adress'});
   if(!(manifest?['GET']:['GET','PUT']).includes(request.method))return reply(405,{ok:false,error:'Otillåten metod'});
   const galleryParams=url.searchParams.getAll('gallery'),gallery=galleryParams.length===1&&galleryParams[0]==='1';
   const teams=url.searchParams.getAll('team_id'),kinds=url.searchParams.getAll('kind'),ids=url.searchParams.getAll('person_id');
   if(teams.length!==1||!validId(teams[0])||!manifest&&(kinds.length!==1||!['player','coach'].includes(kinds[0])||ids.length!==1||!validId(ids[0])))return reply(400,{ok:false,error:'Ogiltigt lag eller person'});
-  if(galleryParams.length&&(!gallery||manifest||kinds[0]!=='coach'))return reply(400,{ok:false,error:'Bildgalleriet gäller endast tränare'});
+  if(galleryParams.length&&(!gallery||manifest||full||kinds[0]!=='coach'))return reply(400,{ok:false,error:'Bildgalleriet gäller endast tränare'});
   const token=/^Bearer ([^\s]+)$/.exec(request.headers.get('Authorization')||'')?.[1];if(!token)return reply(401,{ok:false,error:'Logga in först'});
   try{
    const actor=await verifyIdentity(token);if(!actor)return reply(401,{ok:false,error:'Logga in igen'});
@@ -46,6 +47,7 @@ export function createPersonPhotosHandler(env,listTeams,{verifyIdentity=createPe
    if(typeof readPerson!=='function')return reply(503,{ok:false,error:'Truppkopplingen saknas'});
    if(!await readPerson(teams[0],kinds[0],ids[0]))return reply(404,{ok:false,error:'Personen finns inte i valt lag'});
    const key=[teams[0],kinds[0],ids[0]];
+   if(full)return await handleAuthorizedFullPhoto(request,env,key,canEdit);
    if(gallery)return await coachGallery(db,key,request,canEdit);
    const row=await db.prepare('SELECT photo,revision FROM person_photos WHERE team_id=? AND kind=? AND person_id=?').bind(...key).first();
    if(request.method==='GET')return reply(200,{ok:true,photo:row?.photo||null,revision:row?.revision||0,canEdit});
