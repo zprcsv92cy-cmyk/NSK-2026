@@ -29,6 +29,8 @@ jobs:
         run: NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node scripts/exercise-archive-dom-check.mjs
       - name: Verify the local ice practice planner
         run: NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node scripts/ice-practice-dom-check.mjs
+      - name: Verify inline attendance and safe match switching
+        run: NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node --test scripts/inline-attendance-dom-check.mjs scripts/coach-match-switch-dom-check.mjs
       - name: Verify private team chat and document attachments in the page
         run: NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node scripts/team-chat-dom-check.mjs
       - name: Verify cup planner import, persistence and permissions

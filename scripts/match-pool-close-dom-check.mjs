@@ -61,7 +61,7 @@ async function setup(t){
   };
   w.eval(read('db.js'));
   const config=configs[0];
-  Object.assign(w.DB,{getPool:async()=>pool,getPoolTeamMatchConfig:async()=>config,listPoolMatchPlan:async()=>configs,listPlayers:async()=>[{id:2,full_name:'Test Player'},{id:3,full_name:'Test Player 2'}],listCoaches:async()=>[],getCoachSelection:async()=>({saved:true,coach_ids:[]}),listShiftSchema:async(id,lag,match)=>{planReads.push([Number(id),Number(lag),Number(match)]);await hooks.read?.(Number(lag),Number(match));return rows(lag,match);},getMatchViewSnapshot:async()=>{reads.push(token);return readSnapshot({shifts:rows(),config,pool});}});
+  Object.assign(w.DB,{getPool:async()=>pool,getPoolTeamMatchConfig:async()=>config,listPoolMatchPlan:async()=>configs,listPoolTeamMatchConfigs:async()=>configs,listPlayers:async()=>[{id:2,full_name:'Test Player'},{id:3,full_name:'Test Player 2'}],listCoaches:async()=>[],getCoachSelection:async()=>({saved:true,coach_ids:[]}),listShiftSchema:async(id,lag,match)=>{planReads.push([Number(id),Number(lag),Number(match)]);await hooks.read?.(Number(lag),Number(match));return rows(lag,match);},getMatchViewSnapshot:async()=>{reads.push(token);return readSnapshot({shifts:rows(),config,pool});}});
   w.eval(read('app.js'));await w.NSK2App.init();
   assert.equal($('appError').textContent,'');
   const timer=intervals.findLast(x=>x.ms===5000);
@@ -96,8 +96,8 @@ test('whole pool: every existing or scheduled match checked, cancel only reads, 
  assert.equal(p.$('matchFinishedPanel').hidden,false);
  x.planReads.length=0;await p.close();
  assert.deepEqual(x.planReads,[[10,1,1],[10,1,2],[10,2,1],[10,2,2]]);
- assert.match(p.prompts[0],/Lag 1, match 2; Lag 2, match 2/);
- assert.doesNotMatch(p.prompts[0],/Lag [12], match 1/);
+ assert.match(p.prompts[0],/Räknas i statistiken \(2\):\nLag 1, match 1[^\n]*\nLag 2, match 1/);
+ assert.match(p.prompts[0],/Räknas inte i statistiken \(2\):\nLag 1, match 2[^\n]*\nLag 2, match 2/);
  assert.equal(x.poolRequests.length,0);assert.deepEqual(p.routes,[]);
  const before=clone(x.stored);allow=true;await p.close();
  assert.deepEqual(x.poolRequests,[{token:'Bearer leader-a',payload:{active:false}}]);

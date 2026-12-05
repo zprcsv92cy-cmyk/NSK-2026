@@ -14,7 +14,7 @@ test('attendance import replaces old attendance with confirmed unique names',()=
  assert.match(js,/selectedCoaches=new Set\(approved\.filter\(p=>p\.kind==='coach'\)/);
 });
 test('OCR uses local worker and releases it',()=>{
- assert.match(js,/Tesseract\.createWorker\('swe'\)/);
+ assert.match(js,/Tesseract\.createWorker\('swe'(?:,|\))/);
  assert.match(js,/await worker\.setParameters\(\{tessedit_pageseg_mode:'3'\}\)/);
  assert.match(js,/await worker\.terminate\(\)/);
  assert.match(js,/worker\.recognize\(files\[i\],\{\}, \{tsv:verifyTab\}\)/);
@@ -69,8 +69,8 @@ test('unnamed goalie places do not block saving',()=>{
 test('import uses a summary and asks before applying incomplete attendance',()=>{
  assert.doesNotMatch(html,/id="trainingImportReview"/);
  assert.match(js,/const approved=importMatches\.filter\(person=>person\.kind!=='leader'\)/);
- assert.match(js,/approvedPlayers!==sourceCount\.players/);
- assert.match(js,/matchedStaff!==sourceCount\.staff/);
+ assert.match(js,/matchedPlayers!==result\.count\.players/);
+ assert.match(js,/matchedStaff!==result\.count\.staff/);
  assert.match(js,/window\.confirm\(/);
 });
 
@@ -198,9 +198,11 @@ function attendanceUi({save,ocr=[],selected=[],selectedCoaches=[],selectedEquipm
  const importStart=js.indexOf('  // Import is explicitly reviewed');
  const importEnd=js.indexOf('  window.NSKAttendanceImport=',importStart);
  const nodes=new Map(),writes=[],confirmations=[];
- const element=()=>({value:'',files:[],disabled:false,textContent:'',events:new Map(),children:[],
+ const element=(tag='')=>({tag,value:'',files:[],disabled:false,textContent:'',events:new Map(),children:[],
   append(...children){this.children.push(...children);},
   replaceChildren(...children){this.children=[...children];},
+  get options(){return this.children;},
+  querySelector(tag){return this.children.find(x=>x.tag===tag)||null;},
   setAttribute(){},
   addEventListener(event,cb){this.events.set(event,[...(this.events.get(event)||[]),cb]);}});
  const node=id=>{
@@ -216,7 +218,7 @@ function attendanceUi({save,ocr=[],selected=[],selectedCoaches=[],selectedEquipm
   leaders:[{id:'l-1',full_name:'Robin Alm'}],
   selected:new Set(selected),selectedCoaches:new Set(selectedCoaches),selectedEquipment:new Set(selectedEquipment),
   loadedDate:'2026-12-07',team:'NSK Test',Auth:{activeTeam:()=>context.teamNow},
-  teamNow:'NSK Test',$:node,document:{createElement:element},window:{confirm:text=>{confirmations.push(text);return confirm;}},
+  teamNow:'NSK Test',$:node,Option:function(text,value){this.text=this.textContent=text;this.value=value;},document:{createElement:element},window:{confirm:text=>{confirmations.push(text);return confirm;}},
   captureTraining:()=>({selected:[...context.selected],selectedCoaches:[
    ...context.selectedCoaches,...[...context.selectedEquipment].map(id=>'equipment:'+id)]}),
   persist:()=>{const snapshot=context.captureTraining();writes.push(snapshot);return Promise.resolve(save?save(snapshot):snapshot);}
@@ -236,21 +238,18 @@ test('complete pasted Kommer list saves all three roles, counts a dual role once
  assert.equal(ui.writes.length,0);
  await ui.fire('trainingImportApply');
  assert.deepEqual(ui.writes,[{selected:['1'],selectedCoaches:['7','equipment:m-7','equipment:m-9']}]);
- assert.match(ui.confirmations[0],/Tränare och materialförvaltare · Sam Ek/);
- assert.doesNotMatch(ui.confirmations[0],/Robin Alm|Nina Sund/);
+ assert.equal(ui.confirmations.length,0);
  assert.match(ui.node('trainingImportStatus').textContent,/3 deltagare.*sparad/);
 });
 
-test('confirmation shows who is added, removed and unchanged and counts linked roles once',async()=>{
+test('inline summary counts adds, removals and linked roles without opening a name list',async()=>{
  const ui=attendanceUi({selected:['2'],selectedCoaches:['7'],selectedEquipment:['m-7'],confirm:false});
  ui.node('trainingImportText').value='Ada Holm\nSam Ek\nKim Lund';
  await ui.fire('trainingImportRead');
  await ui.fire('trainingImportApply');
- assert.match(ui.confirmations[0],/2 läggs till, 1 tas bort, 1 oförändrad/);
- assert.match(ui.confirmations[0],/Läggs till:\nSpelare · Ada Holm\nMaterialförvaltare · Kim Lund/);
- assert.match(ui.confirmations[0],/Tas bort:\nSpelare · Nina Sund/);
- assert.match(ui.confirmations[0],/Oförändrade:\nTränare och materialförvaltare · Sam Ek/);
- assert.equal(ui.confirmations[0].match(/Sam Ek/g).length,1);
+ assert.match(ui.node('trainingImportEffect').textContent,/2 läggs till, 1 tas bort, 1 oförändrad/);
+ assert.match(ui.confirmations[0],/totalsiffra kunde inte kontrolleras/);
+ assert.doesNotMatch(ui.confirmations[0],/Sam Ek|Nina Sund|Kim Lund/);
  assert.equal(ui.writes.length,0);
  assert.deepEqual([...ui.context.selected],['2']);
 });
@@ -260,19 +259,18 @@ test('a material manager gaining the linked coach role is not a new attendee',as
  ui.node('trainingImportText').value='Sam Ek';
  await ui.fire('trainingImportRead');
  await ui.fire('trainingImportApply');
- assert.match(ui.confirmations[0],/0 läggs till, 0 tas bort, 0 oförändrade, 1 med ändrad roll/);
- assert.match(ui.confirmations[0],/Ändrad roll:\nTränare och materialförvaltare · Sam Ek \(tidigare: materialförvaltare\)/);
+ assert.match(ui.node('trainingImportEffect').textContent,/0 läggs till, 0 tas bort, 0 oförändrade, 1 med ändrad roll/);
  assert.equal(ui.writes.length,0);
 });
 
 test('pasting an unknown name or incomplete counted list cannot overwrite saved attendance',async()=>{
  const ui=attendanceUi();
- for(const [text,reason] of [['Ada Holm\nTova Vik',/Importen stoppades/],
-  ['Anmälda\nKommer 2+0\nAda Holm',/Importen stoppades/]]){
+ for(const [text,reason] of [['Ada Holm\nTova Vik',/1 rad behöver kontrolleras/],
+  ['Anmälda\nKommer 2+0\nAda Holm',/Antalet per roll stämmer inte/]]){
   ui.node('trainingImportText').value=text;
   await ui.fire('trainingImportRead');
   assert.match(ui.node('trainingImportStatus').textContent,reason);
-  if(text.includes('Tova Vik'))assert.match(ui.node('trainingImportIssues').children[0].children[0].children[0].textContent,/Tova Vik · Hittades inte i truppen/);
+  if(text.includes('Tova Vik'))assert.match(ui.node('trainingImportIssues').children[0].children[0].textContent,/Tova Vik · Ingen säker match/);
   assert.equal(ui.node('trainingImportApply').disabled,true);
   await ui.fire('trainingImportApply');
  }
@@ -284,7 +282,7 @@ test('different counts from OCR passes block import even if one count matches th
  const ui=attendanceUi({ocr:['Anmälda\nKommer 1+0\nAda Holm','Anmälda\nKommer\n2+0\nAda Holm']});
  ui.node('trainingImportImages').files=[{type:'image/png'}];
  await ui.fire('trainingImportRead');
- assert.match(ui.node('trainingImportStatus').textContent,/inte läsas entydigt/);
+ assert.match(ui.node('trainingImportStatus').textContent,/Importen är pausad|inte läsas entydigt/);
  assert.equal(ui.node('trainingImportApply').disabled,true);
  await ui.fire('trainingImportApply');
  assert.equal(ui.writes.length,0);
