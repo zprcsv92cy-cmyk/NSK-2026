@@ -78,9 +78,13 @@
   }catch{}finally{if(url)URL.revokeObjectURL(url);}
  }
  async function keepExtra(target,upload,expected){
-  if(!upload?.full||target!==current||Auth.getToken()!==expected)return '';
-  try{await PersonPhotos.storeFull(target.team,target.kind,target.id,upload);return '';}
-  catch{return ' Miniatyren sparades, men helskärmsversionen kunde inte sparas.';}
+  if(!upload||target!==current||Auth.getToken()!==expected)return '';
+  try{
+   const result=await PersonPhotos.storeFull(target.team,target.kind,target.id,upload);
+   if(result.original)return ' Originalkvalitet sparad för helskärm.';
+   if(result.full)return ' En komprimerad helskärmsversion används. Originalkvalitet kräver JPEG eller PNG på högst 5 MB.';
+   return ' Miniatyren sparades, men ingen separat originalversion.';
+  }catch{return ' Miniatyren sparades, men originalversionen kunde inte sparas.';}
  }
  let ownsFullscreen=false;
  function setPhotoFullscreen(on){

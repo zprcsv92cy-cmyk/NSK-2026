@@ -1,3 +1,4 @@
+import {pruneOriginalPhoto} from './person-photo-original.mjs';
 import {pruneFullPhotos} from './person-photo-full.mjs';
 import {collectionMatchFilters} from './collection-match-scope.js';
 import {withConcurrentResources} from './concurrent-resources.js';
@@ -364,11 +365,11 @@ var worker_default = { async fetch(req, env) {
     const finalHeaders=new Headers(response.headers);for(const [key,value] of Object.entries(headers))finalHeaders.set(key,value);
     return new Response(response.body,{status:response.status,headers:finalHeaders});
   }
-  if (["/api/equipment","/api/person-card","/api/person-photo","/api/person-photos","/api/person-photo-full"].includes(url.pathname)) {
-    if(url.pathname==="/api/person-photo-full"&&((origin&&origin!==ORIGIN)||(req.method==="PUT"&&origin!==ORIGIN)))
+  if (["/api/equipment","/api/person-card","/api/person-photo","/api/person-photos","/api/person-photo-full","/api/person-photo-original"].includes(url.pathname)) {
+    if((url.pathname==="/api/person-photo-full"||url.pathname==="/api/person-photo-original")&&((origin&&origin!==ORIGIN)||(req.method==="PUT"&&origin!==ORIGIN)))
       return json({ok:false,error:"Åtkomst nekad"},403,cors);
     if (req.method === "OPTIONS") return new Response(null,{status:204,headers:{...cors,"Access-Control-Allow-Methods":"GET,PUT,OPTIONS"}});
-    const handler=['/api/person-photo','/api/person-photos','/api/person-photo-full'].includes(url.pathname)?createPersonPhotosHandler:createEquipmentHandler;
+    const handler=['/api/person-photo','/api/person-photos','/api/person-photo-full','/api/person-photo-original'].includes(url.pathname)?createPersonPhotosHandler:createEquipmentHandler;
     const response=await handler(env,()=>listTrustedRosterTeams(env),{readPerson:async(team,kind,id)=>{
       const table=kind==='player'?TABLES.spelare:TABLES.tranare;
       const response=await fetch(`https://api.baserow.io/api/database/rows/table/${table}/${id}/?user_field_names=true`,{headers:{Authorization:'Token '+env.BASEROW_TOKEN},signal:AbortSignal.timeout(12000)});
@@ -380,7 +381,7 @@ var worker_default = { async fetch(req, env) {
       return {name:person.Namn};
     }})(req);
     if(url.pathname==="/api/person-photo"&&req.method==="PUT"&&response.ok){
-      try{await pruneFullPhotos(url,env);}catch{}
+      try{await Promise.allSettled([pruneFullPhotos(url,env),pruneOriginalPhoto(url,env)]);}catch{}
     }
     const headers=new Headers(response.headers);
     for(const [key,value] of Object.entries(cors))headers.set(key,value);
