@@ -69,5 +69,6 @@ test('Matchvy starts the pool request without waiting for the shift schema',asyn
   assert.equal(context.matchvyCache.closed,true);
   assert.equal(context.matchvyCache.matchNo,'3');
   assert.equal(context.matchvyCache.playerMap['1'],'Test Spelare');
-  assert.deepEqual(calls,['shifts','pool','paint']);
+  // initMatchvyPage restores the confirmed shift before the first paint.
+  assert.deepEqual(calls,['shifts','pool']);
 });

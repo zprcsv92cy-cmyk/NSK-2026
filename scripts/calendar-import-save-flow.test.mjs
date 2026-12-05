@@ -8,6 +8,7 @@ const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const start=app.indexOf('  async function savePool() {');
 const end=app.indexOf('  function renderLaguppstallningTeamButtons(',start);
 assert.ok(start>=0&&end>start);
+const review=app.slice(app.indexOf('  async function readPoolCloseReview('),app.indexOf('  let matchvySaving'));
 const source=app.slice(start,end).replace(
   "const {planCalendarMatches}=await import(new URL('calendar-match-plan.mjs',nskVersionRoot()).href);",'');
 
@@ -24,11 +25,13 @@ for(const count of [1,4,5,6,16])for(const action of ['', 'start','lineup','shift
     let creates=0,attempts=0,fail=true,pool;
     const rows=[];
     let finished=0;
+    const prompts=[];
     const DB={
       updatePoolActive:async(id,active)=>{assert.equal(String(id),'91');assert.equal(active,false);finished++;},
       addPool:async payload=>{creates++;assert.match(payload.calendar_import_key,/^[0-9a-f-]{36}$/);pool={id:91,...payload};return pool;},
       getPool:async id=>{assert.equal(Number(id),91);return pool;},
       listPoolTeamMatchConfigs:async()=>rows,
+      listShiftSchema:async(id,lag,match,options)=>{assert.equal(String(id),'91');assert.ok(rows.some(row=>row.lag_no===lag&&row.match_no===match));assert.equal(options.fresh,true);return [];},
       saveCalendarMatchSchedule:async match=>{
         attempts++;
         if(fail){fail=false;throw Error('Synthetic interrupted write');}
@@ -38,8 +41,8 @@ for(const count of [1,4,5,6,16])for(const action of ['', 'start','lineup','shift
         rows.push({id:100+rows.length,...match});
       }
     };
-    const save=new Function('byId','safeInt','sessionStorage','DB','window','setText','crypto','planCalendarMatches',
-      'return ('+source.trim()+');')(id=>fields[id]??null,(v,d)=>Number.parseInt(v,10)||d,sessionStorage,DB,window,(id,message)=>messages.push([id,message]),webcrypto,planCalendarMatches);
+    const save=new Function('byId','safeInt','sessionStorage','DB','window','setText','crypto','planCalendarMatches','confirm',
+      review+'\nreturn ('+source.trim()+');')(id=>fields[id]??null,(v,d)=>Number.parseInt(v,10)||d,sessionStorage,DB,window,(id,message)=>messages.push([id,message]),webcrypto,planCalendarMatches,(message)=>{prompts.push(message);return true;});
     await save();
     assert.equal(creates,1,JSON.stringify(messages));
     assert.equal(rows.length,count-1);
@@ -53,6 +56,8 @@ for(const count of [1,4,5,6,16])for(const action of ['', 'start','lineup','shift
     assert.equal(rows.length,count);
     assert.equal(window.location.href,({start:'../lag/',lineup:'../laguppstallning/index.html',shift:'../bytesschema/'})[action]||'../startsida/');
     assert.equal(finished,action==='finish'?1:0);
+    assert.equal(prompts.length,action==='finish'?1:0);
+    if(action==='finish')assert.ok(prompts[0].includes('Räknas inte i statistiken ('+count+')'));
     assert.equal(values.has('nsk2_calendar_match_import_errors'),false);
     assert.equal(values.has('nsk2_calendar_match_pending'),false);
     assert.equal(values.has('nsk2_calendar_pool_import_key'),false);
