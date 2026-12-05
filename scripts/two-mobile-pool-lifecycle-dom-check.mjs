@@ -124,7 +124,7 @@ test('whole pool: two phones, lost reply and reconnect, both matches closed, one
  for(let shift=1;shift<=3;shift++){a2.press();await waitFor(()=>shift===3?!a2.$('matchFinishedPanel').hidden:a2.$('currentShiftMeta').textContent.includes((shift+1)+' av 3'),'match 2 shift '+shift+' did not advance');}
  await b2.refresh();assert.equal(b2.$('matchFinishedPanel').hidden,false);
  assert.deepEqual(x.writes.filter(w=>w.table===x.tables.bytesschema).map(w=>w.id),[101,102,103,201,202,203]);
- await a2.close();assert.doesNotMatch(a2.prompt.at(-1),/Kvar att avsluta/);assert.equal(x.pool.Status,'Avslutat');
+ await a2.close();assert.match(a2.prompt.at(-1),/Räknas inte i statistiken \(0\)/);assert.equal(x.pool.Status,'Avslutat');
  assert.equal(a2.routes.at(-1),'../startsida/');
  const poolWrites=x.writes.filter(w=>w.table===x.tables.poolspel);
  assert.deepEqual(poolWrites,[{table:x.tables.poolspel,id:10,patch:{Status:'Avslutat',Aktiv:false}}]);
@@ -144,7 +144,7 @@ test('forced pool close never adds an unplayed scheduled match to statistics',as
  const x=await setup(t);x.rows.filter(r=>r.Matchnummer===1).forEach(r=>r.Genomfört=true);
  const before=shownStats(await x.page('malvaktsstatistik','delegate'));
  const a=await x.page('matchvy','user');await a.close();
- assert.match(a.prompt.at(-1),/Kvar att avsluta: Lag 1, match 2/);assert.equal(x.pool.Aktiv,false);
+ assert.match(a.prompt.at(-1),/Räknas inte i statistiken \(1\):\nLag 1, match 2/);assert.equal(x.pool.Aktiv,false);
  const after=shownStats(await x.page('malvaktsstatistik','delegate'));
  assert.equal(x.rows.filter(r=>r.Matchnummer===2&&r.Genomfört).length,0);
  assert.deepEqual(after,before,'forcing pool closure must not add an unplayed match');
@@ -165,7 +165,7 @@ test('closing a new pool with no shift rows keeps zero played matches, without c
 
  const lead=await x.page('matchvy','user');await lead.close();
  assert.equal(lead.$('appError').textContent,'');assert.equal(x.pool.Aktiv,false);
- assert.match(lead.prompt.at(-1),/Kvar att avsluta: Lag 1, match 1; Lag 1, match 2/);
+ assert.match(lead.prompt.at(-1),/Räknas inte i statistiken \(2\):\nLag 1, match 1[^\n]*\nLag 1, match 2/);
  assert.deepEqual((await x.db.prepare('SELECT team_id,pool_id FROM pool_play_tracking').all()).results,[{team_id:18,pool_id:10}]);
  assert.deepEqual(await counters(),expected,'new closed fixtures with no shifts must not enter the statistics');
  const cached=await x.page('startsida','delegate');

@@ -331,19 +331,19 @@ window.NSK2App = (() => {
           const poolId = t.dataset.poolStatusId;
           const nextStatus = t.dataset.poolStatusNext;
           if (!["Aktiv", "Avslutad"].includes(nextStatus)) return;
-          const current = await DB.getPool(poolId);
-          if (!current) throw new Error("Poolspelet hittades inte. Ladda om sidan.");
-          const currentlyClosed = current.active === false;
-          if (currentlyClosed === (nextStatus === "Avslutad")) {
-            (window.NSKNavigate?window.NSKNavigate(location.href,{reload:true,replace:true}):window.location.reload());
-            return;
-          }
-          const question = nextStatus === "Avslutad"
-            ? "Avsluta poolspelet? Matcher, laguppställningar och bytesscheman sparas."
-            : "Återöppna poolspelet? All sparad matchhistorik behålls.";
-          if (!window.confirm(question)) return;
+          if(t.disabled)return;
           t.disabled = true;
           try {
+            const current = await DB.getPool(poolId);
+            if (!current) throw new Error("Poolspelet hittades inte. Ladda om sidan.");
+            const currentlyClosed = current.active === false;
+            if (currentlyClosed === (nextStatus === "Avslutad")) {
+              (window.NSKNavigate?window.NSKNavigate(location.href,{reload:true,replace:true}):window.location.reload());
+              return;
+            }
+            const accepted=nextStatus==='Avslutad'?await confirmPoolCloseReview(poolId):
+              window.confirm("Återöppna poolspelet? All sparad matchhistorik behålls.");
+            if(!accepted)return;
             await DB.updatePoolActive(poolId, nextStatus === "Aktiv");
             (window.NSKNavigate?window.NSKNavigate(location.href,{reload:true,replace:true}):window.location.reload());
           } finally {
@@ -1002,6 +1002,11 @@ window.NSK2App = (() => {
         const savedPoolId=sessionStorage.getItem('nsk2_pool_id');
         if(calendarAction==='finish'){
           sessionStorage.setItem('nsk2_edit_pool_id',savedPoolId);
+          if(!await confirmPoolCloseReview(savedPoolId)){
+            sessionStorage.removeItem('nsk2_edit_pool_id');
+            (window.NSKNavigate||((url)=>{(window.location||location).href=url;}))("../startsida/");
+            return;
+          }
           await DB.updatePoolActive(savedPoolId,false);
           sessionStorage.removeItem('nsk2_edit_pool_id');
         }
@@ -2860,10 +2865,67 @@ window.NSK2App = (() => {
 
   // Matchvy: hämta data en gång. Knapptryckningar ritar sedan om lokalt.
   let matchvyCache = null;
+  async function readPoolCloseReview(poolId) {
+    const [planned,saved]=await Promise.all([
+      typeof DB.listPoolMatchPlan==='function'?DB.listPoolMatchPlan(poolId):Promise.resolve([]),
+      typeof DB.listPoolTeamMatchConfigs==='function'?DB.listPoolTeamMatchConfigs(poolId):Promise.resolve([])
+    ]);
+    if(!Array.isArray(planned)||!Array.isArray(saved))throw Error('Matchlistan kunde inte kontrolleras. Poolspelet är inte avslutat.');
+    const matches=new Map();
+    const add=(rows,configured)=>{
+      for(const row of rows){
+        const lag=Number(row.lag_no),match=Number(row.match_no);
+        if(!Number.isSafeInteger(lag)||lag<1||!Number.isSafeInteger(match)||match<1)
+          throw Error('En match i listan kunde inte kontrolleras. Poolspelet är inte avslutat.');
+        const key=lag+':'+match,previous=matches.get(key),confirmed=Boolean(configured||row.id||previous?.configured);
+        const opponent=String(row.opponent||previous?.opponent||'').replace(/\s+/g,' ').trim().slice(0,55);
+        matches.set(key,{lag,match,opponent,configured:confirmed});
+      }
+    };
+    add(planned,false);add(saved,true);
+    const states=await Promise.all([...matches.values()].sort((a,b)=>a.lag-b.lag||a.match-b.match).map(async item=>{
+      const rows=await DB.listShiftSchema(poolId,item.lag,item.match,{fresh:true,timeoutMs:10000});
+      if(!Array.isArray(rows))throw Error('De sparade bytena kunde inte kontrolleras. Poolspelet är inte avslutat.');
+      const done=rows.filter(row=>row.done===true).length;
+      return {...item,done,total:rows.length};
+    }));
+    const counts=[],excluded=[];
+    for(const row of states){
+      const label=`Lag ${row.lag}, match ${row.match}${row.opponent?' · '+row.opponent:''}`;
+      if(row.configured&&row.done){
+        counts.push(label+(row.done===row.total?' · avslutad':` · påbörjad, ${row.done} av ${row.total} byten sparade`));
+      }else{
+        excluded.push(label+(!row.configured?' · saknar sparad matchuppställning':row.total?' · inga genomförda byten sparade':' · inget bytesschema sparat'));
+      }
+    }
+    const message=[
+      'Avsluta hela poolspelet för alla egna lag?',
+      'Räknas i statistiken ('+counts.length+'):\n'+(counts.join('\n')||'Inga matcher.'),
+      'Räknas inte i statistiken ('+excluded.length+'):\n'+(excluded.join('\n')||'Inga matcher.'),
+      ...(excluded.length?['Om en match spelades men saknar markerade byten, gå tillbaka och kontrollera den innan du avslutar.']:[]),
+      'Uppställningar och byten sparas.'
+    ].join('\n\n');
+    return {message,signature:JSON.stringify(states)};
+  }
+  async function confirmPoolCloseReview(poolId) {
+    const token=window.Auth?.getToken?.(),team=window.Auth?.activeTeam?.();
+    const sameSession=()=>token===window.Auth?.getToken?.()&&team===window.Auth?.activeTeam?.();
+    const review=await readPoolCloseReview(poolId);
+    if(!sameSession())throw Error('Inloggningen eller laget har ändrats. Poolspelet är inte avslutat.');
+    if(!confirm(review.message))return false;
+    const updated=await readPoolCloseReview(poolId);
+    if(!sameSession()||review.signature!==updated.signature)
+      throw Error('Matchläget har ändrats. Poolspelet är inte avslutat. Öppna avslutet igen för att läsa den nya sammanställningen.');
+    return true;
+  }
+
   let matchvySaving = false;
   let matchvyRefreshing = false;
   let matchvyWriteVersion = 0;
   let matchvyUnconfirmed = null;
+  let matchvyPoolClose = null;
+  let matchvySwitching = false;
+  let matchvyFinishing = false;
 
   async function readCoachMatchSnapshot(poolId, lagNo, matchNo) {
     if(DB.getMatchViewSnapshot)return DB.getMatchViewSnapshot(poolId,lagNo,matchNo,{timeoutMs:10000});
@@ -2897,6 +2959,21 @@ window.NSK2App = (() => {
         row.done===target.done?'Byte '+target.shiftNo+' bekräftat.':
         'Den senaste statusen visar att ändringen för byte '+target.shiftNo+' inte är sparad. Du kan försöka igen.');
     }
+    const closing=matchvyPoolClose;
+    if(closing?.data===data&&!closing.writing&&typeof pool?.active==="boolean"){
+      matchvyPoolClose=null;
+      if(byId('finishWholePool'))byId('finishWholePool').disabled=false;
+      if(closing.token===window.Auth?.getToken?.()){
+        if(data.closed){
+          setText('appError','');
+          setText('matchSaveStatus','Poolspelet är avslutat.');
+          if(window.NSKShellActive!==false)closing.navigate();
+        }else{
+          setText('matchSaveStatus','');
+          setText('appError',closing.error+' Poolspelet är fortfarande öppet. Försök igen.');
+        }
+      }
+    }
     const pending=shifts.findIndex(r=>!r.done);
     matchCurrentShiftIndex=pending===-1?Math.max(0,shifts.length-1):pending;
     rememberMatchShift();
@@ -2904,12 +2981,77 @@ window.NSK2App = (() => {
     setMatchSyncState(data,'synced');
   }
 
+  function syncCoachMatchSelect(data) {
+    const picker=byId('coachMatchSelect'), field=byId('coachMatchPicker');
+    if(!picker||!field||!data)return;
+    const matches=data.configs.filter(c=>String(c.lag_no)===String(data.lagNo));
+    const numbers=matchNumbers([Number(data.matchNo),...matches.map(c=>c.match_no)]);
+    const options=numbers.map(no=>{
+      const row=matches.find(c=>Number(c.match_no)===no);
+      const time=typeof row?.start_time==='string'?row.start_time.slice(0,5):'';
+      return [String(no),['Match '+no,time,row?.opponent].filter(Boolean).join(' · ')];
+    });
+    const signature=JSON.stringify(options);
+    if(picker.dataset.signature!==signature){
+      picker.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
+      picker.dataset.signature=signature;
+    }
+    field.hidden=options.length<2;
+    picker.disabled=matchvySwitching||matchvyFinishing||matchvySaving||!!matchvyUnconfirmed||!!matchvyPoolClose;
+    if(!matchvySwitching&&picker.value!==String(data.matchNo))picker.value=String(data.matchNo);
+  }
+  function restoreCoachShift(rows){
+    const pending=rows.findIndex(r=>!r.done);
+    matchCurrentShiftIndex=pending<0?Math.max(0,rows.length-1):pending;
+    rememberMatchShift();
+  }
+  async function switchCoachMatch(nextNo) {
+    const old=matchvyCache;
+    if(!old||matchvySwitching||matchvyFinishing||matchvySaving||matchvyUnconfirmed||matchvyPoolClose)return;
+    if(String(old.matchNo)===nextNo||!old.configs.some(c=>String(c.lag_no)===String(old.lagNo)&&String(c.match_no)===nextNo))return;
+    const token=window.Auth?.getToken?.(),team=window.Auth?.activeTeam?.();
+    const stillCurrent=()=>matchvyCache===old&&token===window.Auth?.getToken?.()&&team===window.Auth?.activeTeam?.()&&
+      old.poolId===sessionStorage.getItem('nsk2_pool_id')&&String(old.lagNo)===(sessionStorage.getItem('nsk2_lag_nr')||'1')&&String(old.matchNo)===(sessionStorage.getItem('nsk2_match_no')||'1');
+    matchvySwitching=true;matchvyWriteVersion++;
+    setText('appError','');setText('coachMatchSwitchStatus','Hämtar match '+nextNo+'…');
+    paintCoachMatchView();
+    try{
+      const snapshot=await readCoachMatchSnapshot(old.poolId,old.lagNo,nextNo);
+      if(!stillCurrent())return;
+      if(!Array.isArray(snapshot?.shifts))throw Error('Bytena kunde inte läsas.');
+      const planned=old.configs.find(c=>String(c.lag_no)===String(old.lagNo)&&String(c.match_no)===nextNo);
+      const data={...old,rows:snapshot.shifts,row:snapshot.config||planned,matchNo:nextNo,
+        coachNames:'—',closed:snapshot.pool?.active===false||snapshot.pool?.active==null&&old.closed};
+      matchvyCache=data;
+      sessionStorage.setItem('nsk2_match_no',nextNo);
+      sessionStorage.setItem(`nsk2_team_match_${data.poolId}_${data.lagNo}`,nextNo);
+      setText('poolFlowContext',`${snapshot.pool?.place||snapshot.pool?.title||'Poolspel'} · ${snapshot.pool?.pool_date||''} · Lag ${data.lagNo} · Match ${nextNo}`);
+      setText('matchSaveStatus','');
+      setText('coachMatchSwitchStatus','');
+      restoreCoachShift(data.rows);
+      setMatchSyncState(data,'synced');
+      void getCoachNamesForLag(data.poolId,data.lagNo,nextNo,async()=>data.configs).then(names=>{
+        if(matchvyCache===data&&token===window.Auth?.getToken?.()&&team===window.Auth?.activeTeam?.()){
+          data.coachNames=names;paintCoachMatchView();
+        }
+      }).catch(()=>{});
+    }catch(error){
+      if(stillCurrent())setText('coachMatchSwitchStatus','Match '+nextNo+' kunde inte hämtas. Du är kvar i match '+old.matchNo+'.');
+    }finally{
+      matchvySwitching=false;
+      if(token===window.Auth?.getToken?.()&&team===window.Auth?.activeTeam?.())paintCoachMatchView();
+    }
+  }
+
   function paintCoachMatchView() {
     const data = matchvyCache;
+    syncCoachMatchSelect(data);
+    if(data)setText('shiftLabel',`Match ${data.matchNo} · Lag ${data.lagNo}`);
     if (!data || !data.rows.length) {
       byId('nextShiftMeta').hidden=true;byId('nextShiftPanel').hidden=true;
       byId('nextShiftBtn').hidden=true;byId('matchFinishedPanel').hidden=true;
-      setText("shiftLabel", "Inget schema");
+      if(!data)setText("shiftLabel", "Inget schema");
+      if(byId("prevShiftBtn"))byId("prevShiftBtn").disabled=true;
       setText("currentPlayers", "—");
       setText("nextPlayers", "—");
       setText("currentShiftMeta", "Pågående byte: —");
@@ -2924,10 +3066,14 @@ window.NSK2App = (() => {
     const next = rows[matchCurrentShiftIndex + 1] || null;
     const totalShifts = rows.length;
     const finished=rows.every(shift=>shift.done);
-    const blocked=!!data.closed||matchvySaving||!!matchvyUnconfirmed;
+    const poolClosePending=matchvyPoolClose?.data===data;
+    const blocked=!!data.closed||matchvySwitching||matchvyFinishing||matchvySaving||!!matchvyUnconfirmed||poolClosePending;
     if(byId("prevShiftBtn"))byId("prevShiftBtn").disabled=blocked;
     if(byId("nextShiftBtn"))byId("nextShiftBtn").disabled=blocked;
-    if(byId("finishWholePool"))byId("finishWholePool").hidden=!!data.closed;
+    if(byId("finishWholePool")){
+      byId("finishWholePool").hidden=!!data.closed;
+      byId("finishWholePool").disabled=poolClosePending||matchvyFinishing||matchvySwitching;
+    }
     const last=!next;
     byId('nextShiftMeta').hidden=last||finished;
     byId('nextShiftPanel').hidden=last||finished;
@@ -2941,7 +3087,6 @@ window.NSK2App = (() => {
     if(nextMatch)byId('prepareNextMatch').onclick=()=>{sessionStorage.setItem('nsk2_match_no',String(nextMatch.match_no));sessionStorage.setItem(`nsk2_team_match_${data.poolId}_${lagNo}`,String(nextMatch.match_no));(window.NSKNavigate||((url)=>{(window.location||location).href=url;}))('../bytesschema/');};
 
 
-    setText("shiftLabel", `Lag ${lagNo} • Match ${matchNo}`);
     setText("currentShiftMeta", `${finished?'Match avslutad':last?'Sista bytet':'Pågående byte'}: ${matchCurrentShiftIndex + 1} av ${totalShifts} • Klockslag ${current?.time_left || "—"}`);
     setText("nextShiftMeta", `Nästa byte: ${next ? (matchCurrentShiftIndex + 2) : "—"} av ${totalShifts} • Klockslag ${next?.time_left || "—"}`);
     setHtml("matchInfo", `
@@ -2974,7 +3119,6 @@ window.NSK2App = (() => {
     players.forEach((p) => { playerMap[String(p.id)] = p.full_name; });
     matchvyCache = { rows, playerMap, row, poolId, lagNo, matchNo, configs, coachNames };
     if(DB.getPool){matchvyCache.closed=pool?.active===false;setText("poolFlowContext",`${pool?.place||pool?.title||"Poolspel"} · ${pool?.pool_date||""} · Lag ${lagNo} · Match ${matchNo}`);}
-    paintCoachMatchView();
   }
 
   async function initMatchvyPage() {
@@ -2993,17 +3137,16 @@ window.NSK2App = (() => {
     sessionStorage.setItem(`nsk2_team_match_${poolId}_${lagNo}`,matchNo);
     matchCurrentShiftIndex = Math.max(0, safeInt(sessionStorage.getItem(matchShiftKey(poolId, lagNo, matchNo)), 0));
     await renderCoachMatchView(poolId, lagNo, matchNo);
-    // Vid start: välj första ej genomförda bytet från databasen.
-    const firstPending = matchvyCache.rows.findIndex(r => !r.done);
-    matchCurrentShiftIndex = firstPending === -1 ? Math.max(0, matchvyCache.rows.length - 1) : firstPending;
-    rememberMatchShift();
+    // The last confirmed progress is authoritative, not the old local index.
+    restoreCoachShift(matchvyCache.rows);
     paintCoachMatchView();
     setMatchSyncState(matchvyCache,'synced');
+    const picker=byId('coachMatchSelect');if(picker)picker.onchange=()=>void switchCoachMatch(picker.value);
     if (!window.__nskMatchSyncBound) {
       window.__nskMatchSyncBound = true;
       let lastResumeRefresh = -Infinity;
       const refreshMatch = async (reason) => {
-        if (document.hidden || window.NSKShellActive===false || matchvySaving || matchvyRefreshing || !matchvyCache) return;
+        if (document.hidden || window.NSKShellActive===false || matchvySwitching || matchvySaving || matchvyRefreshing || matchvyPoolClose?.writing || !matchvyCache) return;
         // A foreground transition can emit both focus and visibility events.
         // On a fast connection the first request can finish before the second.
         if (reason === 'resume') {
@@ -3015,7 +3158,7 @@ window.NSK2App = (() => {
         const data=matchvyCache,version=matchvyWriteVersion,token=window.Auth?.getToken?.();
         const current=()=>matchvyCache===data&&!matchvySaving&&version===matchvyWriteVersion&&token===window.Auth?.getToken?.();
         try {
-          const snapshot=await readCoachMatchSnapshot(poolId,lagNo,matchNo);
+          const snapshot=await readCoachMatchSnapshot(data.poolId,data.lagNo,data.matchNo);
           if(!current())return;
           applyCoachMatchSnapshot(data,snapshot);
         } catch (err) {
@@ -3038,27 +3181,63 @@ window.NSK2App = (() => {
       });
     }
     byId('finishWholePool').onclick=async()=>{
-      if(matchvyCache?.closed)return;
+      if(matchvySwitching||matchvyFinishing||matchvyCache?.closed||matchvyPoolClose?.data===matchvyCache||byId('finishWholePool').disabled)return;
       if(matchvySaving||matchvyUnconfirmed){
         setText('appError','Ett byte håller fortfarande på att sparas eller kontrolleras. Försök avsluta poolspelet igen när det är klart.');
         return;
       }
       const button=byId('finishWholePool');button.disabled=true;
+      matchvyFinishing=true;syncCoachMatchSelect(matchvyCache);
+      let attempt;
       try{
-        const configs=await (DB.listPoolMatchPlan?DB.listPoolMatchPlan(poolId):DB.listPoolTeamMatchConfigs(poolId));
-        const states=await Promise.all(configs.map(async c=>({config:c,rows:await DB.listShiftSchema(poolId,c.lag_no,c.match_no)})));
-        const unfinished=states.filter(s=>!s.rows.length||s.rows.some(row=>!row.done));
-        const warning=unfinished.length?'Kvar att avsluta: '+unfinished.map(s=>`Lag ${s.config.lag_no}, match ${s.config.match_no}`).join('; ')+'. ':'';
-        if(!confirm(warning+'Avsluta hela poolspelet för alla egna lag? Uppställningar och byten sparas.'))return;
-        await DB.updatePoolActive(poolId,false);(window.NSKNavigate||((url)=>{(window.location||location).href=url;}))('../startsida/');
-      }catch(error){setText('appError',error.message||'Poolspelet kunde inte avslutas.');}
-      finally{button.disabled=false;}
+        if(!await confirmPoolCloseReview(poolId))return;
+        if(matchvyCache?.closed)return;
+        const data=matchvyCache, token=window.Auth?.getToken?.();
+        const navigate=()=> (window.NSKNavigate||((url)=>{(window.location||location).href=url;}))('../startsida/');
+        attempt=matchvyPoolClose={data,token,navigate,writing:true,error:''};
+        matchvyWriteVersion++;
+        setText('appError','');
+        setText('matchSaveStatus','Avslutar poolspelet…');
+        paintCoachMatchView();
+        await DB.updatePoolActive(poolId,false);
+        if(matchvyCache===data&&window.Auth?.getToken?.()===token){
+          data.closed=true;
+          matchvyPoolClose=null;
+          paintCoachMatchView();
+          setText('matchSaveStatus','Poolspelet är avslutat.');
+          if(window.NSKShellActive!==false)navigate();
+        }
+      }catch(error){
+        const message=error.message||'Poolspelet kunde inte avslutas.';
+        const status=Number(error?.status),unknown=!status||status===408||status>=500||(status>=200&&status<300);
+        if(!attempt||!unknown){
+          if(matchvyPoolClose===attempt)matchvyPoolClose=null;
+          setText('matchSaveStatus','');setText('appError',message);
+          return;
+        }
+        if(matchvyCache!==attempt.data||window.Auth?.getToken?.()!==attempt.token){matchvyPoolClose=null;return;}
+        attempt.writing=false;attempt.error=message;
+        setText('matchSaveStatus','Avslutet kan inte bekräftas ännu. Kontrollerar poolstatus…');
+        try{
+          const snapshot=await readCoachMatchSnapshot(attempt.data.poolId,attempt.data.lagNo,attempt.data.matchNo);
+          if(matchvyPoolClose===attempt&&matchvyCache===attempt.data&&window.Auth?.getToken?.()===attempt.token)applyCoachMatchSnapshot(attempt.data,snapshot);
+        }catch{
+          if(matchvyPoolClose===attempt&&matchvyCache===attempt.data){
+            setMatchSyncState(attempt.data,'stale');
+            setText('matchSaveStatus','Avslutet kan inte bekräftas. Kontrollerar igen när anslutningen fungerar.');
+          }
+        }
+      }finally{
+        if(attempt?.writing&&matchvyPoolClose===attempt)matchvyPoolClose=null;
+        button.disabled=matchvyPoolClose?.data===matchvyCache;
+        matchvyFinishing=false;syncCoachMatchSelect(matchvyCache);if(matchvyCache)paintCoachMatchView();
+      }
     };
     const prevBtn = byId("prevShiftBtn");
     const nextBtn = byId("nextShiftBtn");
 
     async function saveCoachShift(targetIndex, done, confirmedIndex) {
-      if(matchvySaving||matchvyUnconfirmed||matchvyCache?.closed)return;
+      if(matchvySwitching||matchvyFinishing||matchvySaving||matchvyUnconfirmed||matchvyCache?.closed||matchvyPoolClose?.data===matchvyCache)return;
       const data=matchvyCache, row=data?.rows[targetIndex];
       if(!row)return;
       const token=window.Auth?.getToken?.(), current=()=>matchvyCache===data&&window.Auth?.getToken?.()===token;
@@ -3067,7 +3246,7 @@ window.NSK2App = (() => {
       setText('matchSaveStatus','Sparar byte '+row.shift_no+'…');
       paintCoachMatchView();
       try{
-        await DB.setShiftDone(poolId,lagNo,matchNo,row.shift_no,done,row.id,{timeoutMs:15000});
+        await DB.setShiftDone(data.poolId,data.lagNo,data.matchNo,row.shift_no,done,row.id,{timeoutMs:15000});
         if(!current())return;
         row.done=done;
         matchCurrentShiftIndex=confirmedIndex;
@@ -3086,7 +3265,7 @@ window.NSK2App = (() => {
         matchvyUnconfirmed={data,id:row.id,shiftNo:row.shift_no,done,token};
         setText('matchSaveStatus','Kontrollerar om byte '+row.shift_no+' sparades…');
         try{
-          const snapshot=await readCoachMatchSnapshot(poolId,lagNo,matchNo);
+          const snapshot=await readCoachMatchSnapshot(data.poolId,data.lagNo,data.matchNo);
           if(current())applyCoachMatchSnapshot(data,snapshot);
         }catch{
           if(current()){
@@ -3110,10 +3289,10 @@ window.NSK2App = (() => {
     if(nextBtn&&!nextBtn.dataset.boundMatchvy){
       nextBtn.dataset.boundMatchvy="1";
       nextBtn.addEventListener("click",async()=>{
-        if(matchvySaving||matchvyUnconfirmed||matchvyCache?.closed||!matchvyCache?.rows.length)return;
+        if(matchvySwitching||matchvyFinishing||matchvySaving||matchvyUnconfirmed||matchvyCache?.closed||!matchvyCache?.rows.length)return;
         const index=matchCurrentShiftIndex;
         const last=index>=matchvyCache.rows.length-1;
-        if(last&&!confirm(`Avsluta match ${matchNo} för Lag ${lagNo}?`))return;
+        if(last&&!confirm(`Avsluta match ${matchvyCache.matchNo} för Lag ${matchvyCache.lagNo}?`))return;
         await saveCoachShift(index,true,last?index:index+1);
       });
     }
