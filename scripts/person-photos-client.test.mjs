@@ -28,8 +28,8 @@ test('logout revokes image URLs, restores logo immediately and sends no anonymou
 test('image errors fall back to the crest without an infinite error loop',async()=>{
  const a=client(photoFixture()),image=a.image();a.api.mount(image,'18','player','101');image.src='blob:missing';image.onerror();assert.equal(image.src,'../icon-192.png');image.onerror();assert.equal(image.src,'../icon-192.png');
 });
-test('camera/library image is center-cropped and encoded to a bounded JPEG; oversized input is refused',async()=>{
- const a=client(photoFixture());assert.equal(await a.api.compress({type:'image/png',size:1000}),jpeg);assert.deepEqual(a.canvasCalls[0],[500,0,1000,1000,0,0,384,384]);await assert.rejects(a.api.compress({type:'image/jpeg',size:30*1024*1024}),/25 MB/);await assert.rejects(a.api.compress({type:'text/html',size:10}),/Välj en bild/);
+test('camera/library image keeps its framing and is encoded to a bounded JPEG; oversized input is refused',async()=>{
+ const a=client(photoFixture());assert.equal(await a.api.compress({type:'image/png',size:1000}),jpeg);assert.deepEqual(a.canvasCalls[0],[0,0,512,256]);await assert.rejects(a.api.compress({type:'image/jpeg',size:30*1024*1024}),/25 MB/);await assert.rejects(a.api.compress({type:'text/html',size:10}),/Välj en bild/);
 });
 test('photo editor provides separate iPhone camera/library inputs and only photo managers see the controls',()=>{
  const cards=fs.readFileSync(new URL('../person-cards.js',import.meta.url),'utf8');assert.match(cards,/id="personPhotoCameraInput" accept="image\/\*" capture="environment"/);assert.match(cards,/id="personPhotoLibraryInput" accept="image\/\*" hidden/);assert.match(cards,/photoActions.hidden=coach\?!current\.gallery\?\.canEdit:!current\?\.canEditPhoto/);assert.match(cards,/PersonPhotos\?\.mount/);assert.match(fs.readFileSync(new URL('../app.js',import.meta.url),'utf8'),/class="person-profile-photo" src="\.\.\/icon-192.png"/);
