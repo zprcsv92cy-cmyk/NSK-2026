@@ -1242,12 +1242,17 @@ html[data-nsk-theme="arena"] #personCardAvatar .person-profile-photo{width:100%;
 /* Open the same private photo at a larger size without changing the card layout. */
 button#personCardAvatar{padding:0;margin:0;cursor:zoom-in;color:inherit}
 button#personCardAvatar:focus-visible{outline:3px solid #ed4361;outline-offset:4px}
-.person-photo-viewer{box-sizing:border-box;width:min(640px,calc(100% - 24px));max-height:92dvh;overflow:auto;margin:auto;padding:16px;border:1px solid #46505c;border-radius:18px;background:#101923;color:#f4f4f6;box-shadow:0 24px 80px #0009}
-.person-photo-viewer::backdrop{background:#000d}
-.person-photo-viewer-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-.person-photo-viewer-header h2{font-size:1.1rem;margin:0;overflow-wrap:anywhere}
-.person-photo-viewer-header button{flex:none;min-width:44px;min-height:44px;margin:0;padding:0;border:0;background:transparent;color:inherit;font-size:2rem}
-.person-photo-viewer-image img{display:block;width:100%;max-height:72dvh;object-fit:contain;border-radius:8px}
+.person-photo-viewer{box-sizing:border-box;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;margin:0;padding:0;border:0;border-radius:0;background:#090e14;color:#f4f4f6}
+.person-photo-viewer[open]{display:block}
+.person-photo-viewer::backdrop{background:#090e14}
+.person-photo-viewer-header{position:absolute;inset:0 0 auto;z-index:1;pointer-events:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(.35rem + env(safe-area-inset-top)) calc(.75rem + env(safe-area-inset-right)) .5rem calc(.75rem + env(safe-area-inset-left));background:linear-gradient(#0a0e14e8,#0a0e1400)}
+.person-photo-viewer-header h2{font-size:1.04rem;margin:0;overflow-wrap:anywhere;line-height:1.3;text-shadow:0 1px 5px #000}
+.person-photo-viewer-header button{pointer-events:auto;flex:none;min-width:44px;min-height:44px;margin:0;padding:0;border:1px solid #5a6d7f!important;border-radius:50%;background:#101923da!important;color:inherit;font-size:1.75rem}
+.person-photo-viewer-image{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;overscroll-behavior:contain}
+.person-photo-viewer-image[data-zoomed=true]{cursor:grab}
+.person-photo-viewer-image[data-zoomed=true]:active{cursor:grabbing}
+.person-photo-viewer-image img{display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;pointer-events:none}
+.person-photo-viewer :focus-visible{outline:2px solid #b0defd;outline-offset:-3px}
 
 /* Give mobile editors the visible space above the iOS keyboard. */
 @media(max-width:760px){
