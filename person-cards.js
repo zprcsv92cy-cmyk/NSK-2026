@@ -46,7 +46,7 @@
  window.PersonCards={get,save,sharpening,profileDescription,summary};
  if(!document.getElementById('playersList'))return;
  const dialog=document.createElement('dialog');dialog.className='person-card-dialog';dialog.setAttribute('aria-labelledby','personCardTitle');
- dialog.innerHTML=`<div class="person-card-header"><h2 id="personCardTitle">Spelarkort</h2><button type="button" id="personCardClose" aria-label="Stäng kort">×</button></div><p id="personCardStatus" role="status" aria-live="polite"></p><div id="personCardContent" hidden><div class="person-card-identity"><button type="button" id="personCardAvatar" aria-label="Visa profilbild i stor storlek" aria-haspopup="dialog"><img src="../icon-192.png" alt="NSK:s klubbmärke" width="92" height="92"></button><div><h3 id="personCardName"></h3><p id="personCardTeam" class="person-card-team"></p><span id="personCardRole" class="person-card-badge"></span><section id="personCardIdentityFacts" class="person-card-identity-facts"><h3 id="personCardDetailsTitle">Spelaruppgifter</h3><dl id="personCardDetails" class="person-card-facts"></dl></section></div></div><div id="personCardOverview"><section class="person-card-section"><h3>Skridskor</h3><div class="person-card-pair"><h4 id="personCardRegularTitle">Ordinarie skridskor</h4><dl id="personCardSkates" class="person-card-facts"></dl><details id="personCardProfileInfo" class="person-card-profile-info" hidden><summary>Om profileringen</summary><p id="personCardProfileDescription" class="person-card-note"></p></details><p id="personCardNotes" class="person-card-note" hidden></p></div><div id="personCardGoalieOverview" class="person-card-pair" hidden><h4 id="personCardGoalieTitle">Målvaktsskridskor</h4><dl id="personCardGoalieFacts" class="person-card-facts"></dl><details id="personCardGoalieProfileInfo" class="person-card-profile-info" hidden><summary>Om profileringen</summary><p id="personCardGoalieProfileDescription" class="person-card-note"></p></details><p id="personCardGoalieNote" class="person-card-note" hidden></p></div></section></div><form id="personCardForm" hidden><h3 id="personCardEditTitle">Redigera spelarkort</h3><div class="person-card-fields"><label id="personCardNumberField">Tröjnummer (valfritt)<input name="number" inputmode="numeric" maxlength="3" pattern="[0-9]{0,3}" autocomplete="off"></label><label><span id="personCardPositionLabel">Position (valfritt)</span><input name="position" maxlength="60" placeholder="Ange position"></label><label>Right / Left<select name="hand"><option value="">Ej angivet</option><option value="Right">Right</option><option value="Left">Left</option></select></label></div><h3>Skridskor</h3><div class="person-card-fields"><label>Skridskomodell<input name="model" maxlength="100" placeholder="Märke och modell"></label><label>Skålradie<select name="hollow" aria-label="Skålradie"></select></label><label class="person-card-profile-field">Profilering<select name="profile" aria-label="Profilering" aria-describedby="personCardProfileHelp"></select><small id="personCardProfileHelp"></small></label><input type="hidden" name="radius"></div><label class="person-card-notes">Övriga skridskouppgifter<textarea name="notes" rows="3" maxlength="500" placeholder="Exempelvis skenmodell eller särskilda önskemål"></textarea></label><label id="personCardGoalieLabel"><input id="personCardGoalieEnabled" type="checkbox"> Har även målvaktsskridskor</label><section id="personCardGoalieFields" hidden><h3>Målvaktsskridskor</h3><div id="personCardGoalieEditor" class="person-card-fields"></div></section><div class="person-card-edit-actions"><button type="submit" id="personCardSave" class="nsk-action nsk-action--save">Spara kort</button><button type="button" id="personCardCancel">Avbryt</button></div></form><p class="person-card-hint">Skålradie och profilering följer med nya slipönskemål.</p><div class="person-card-actions"><label id="personCardPairLabel">Önska slipning för<select id="personCardSharpenPair" aria-label="Skridskopar"><option value="regular">Ordinarie skridskor</option><option value="goalie">Målvaktsskridskor</option><option value="both">Båda paren</option></select></label><button type="button" id="personCardSharpen" class="nsk-action nsk-action--save">Önska slipning</button><button type="button" id="personCardEdit">Redigera kort</button><button type="button" id="personCardDismiss">Stäng</button></div></div>`;
+ dialog.innerHTML=`<div class="person-card-header"><h2 id="personCardTitle">Spelarkort</h2><button type="button" id="personCardClose" aria-label="Stäng kort">×</button></div><p id="personCardStatus" role="status" aria-live="polite"></p><div id="personCardContent" hidden><div class="person-card-identity"><button type="button" id="personCardAvatar" aria-label="Visa profilbild i helskärm" aria-haspopup="dialog"><img src="../icon-192.png" alt="NSK:s klubbmärke" width="92" height="92"></button><div><h3 id="personCardName"></h3><p id="personCardTeam" class="person-card-team"></p><span id="personCardRole" class="person-card-badge"></span><section id="personCardIdentityFacts" class="person-card-identity-facts"><h3 id="personCardDetailsTitle">Spelaruppgifter</h3><dl id="personCardDetails" class="person-card-facts"></dl></section></div></div><div id="personCardOverview"><section class="person-card-section"><h3>Skridskor</h3><div class="person-card-pair"><h4 id="personCardRegularTitle">Ordinarie skridskor</h4><dl id="personCardSkates" class="person-card-facts"></dl><details id="personCardProfileInfo" class="person-card-profile-info" hidden><summary>Om profileringen</summary><p id="personCardProfileDescription" class="person-card-note"></p></details><p id="personCardNotes" class="person-card-note" hidden></p></div><div id="personCardGoalieOverview" class="person-card-pair" hidden><h4 id="personCardGoalieTitle">Målvaktsskridskor</h4><dl id="personCardGoalieFacts" class="person-card-facts"></dl><details id="personCardGoalieProfileInfo" class="person-card-profile-info" hidden><summary>Om profileringen</summary><p id="personCardGoalieProfileDescription" class="person-card-note"></p></details><p id="personCardGoalieNote" class="person-card-note" hidden></p></div></section></div><form id="personCardForm" hidden><h3 id="personCardEditTitle">Redigera spelarkort</h3><div class="person-card-fields"><label id="personCardNumberField">Tröjnummer (valfritt)<input name="number" inputmode="numeric" maxlength="3" pattern="[0-9]{0,3}" autocomplete="off"></label><label><span id="personCardPositionLabel">Position (valfritt)</span><input name="position" maxlength="60" placeholder="Ange position"></label><label>Right / Left<select name="hand"><option value="">Ej angivet</option><option value="Right">Right</option><option value="Left">Left</option></select></label></div><h3>Skridskor</h3><div class="person-card-fields"><label>Skridskomodell<input name="model" maxlength="100" placeholder="Märke och modell"></label><label>Skålradie<select name="hollow" aria-label="Skålradie"></select></label><label class="person-card-profile-field">Profilering<select name="profile" aria-label="Profilering" aria-describedby="personCardProfileHelp"></select><small id="personCardProfileHelp"></small></label><input type="hidden" name="radius"></div><label class="person-card-notes">Övriga skridskouppgifter<textarea name="notes" rows="3" maxlength="500" placeholder="Exempelvis skenmodell eller särskilda önskemål"></textarea></label><label id="personCardGoalieLabel"><input id="personCardGoalieEnabled" type="checkbox"> Har även målvaktsskridskor</label><section id="personCardGoalieFields" hidden><h3>Målvaktsskridskor</h3><div id="personCardGoalieEditor" class="person-card-fields"></div></section><div class="person-card-edit-actions"><button type="submit" id="personCardSave" class="nsk-action nsk-action--save">Spara kort</button><button type="button" id="personCardCancel">Avbryt</button></div></form><p class="person-card-hint">Skålradie och profilering följer med nya slipönskemål.</p><div class="person-card-actions"><label id="personCardPairLabel">Önska slipning för<select id="personCardSharpenPair" aria-label="Skridskopar"><option value="regular">Ordinarie skridskor</option><option value="goalie">Målvaktsskridskor</option><option value="both">Båda paren</option></select></label><button type="button" id="personCardSharpen" class="nsk-action nsk-action--save">Önska slipning</button><button type="button" id="personCardEdit">Redigera kort</button><button type="button" id="personCardDismiss">Stäng</button></div></div>`;
  const pairStyle=document.createElement('style');pairStyle.textContent='#personCardGoalieEnabled{width:22px;min-height:22px;height:22px;margin-right:8px}#personCardGoalieLabel{display:flex;align-items:center;margin:16px 0}#personCardGoalieEditor label{display:grid;gap:6px}.goalie-card-facts{grid-column:1/-1;font-size:.85rem;line-height:1.5}';document.head.append(pairStyle);
  document.body.append(dialog);
  const $=id=>dialog.querySelector('#'+id),form=$('personCardForm');
@@ -58,23 +58,126 @@
  const galleryUrls=[];
  function clearGallery(){galleryGrid.replaceChildren();for(const url of galleryUrls.splice(0))URL.revokeObjectURL(url);galleryStatus.textContent='';galleryReload.hidden=true;coachGallery.hidden=true;}
  const photoViewer=document.createElement('dialog');photoViewer.className='person-photo-viewer';photoViewer.setAttribute('aria-labelledby','personPhotoViewerTitle');
- photoViewer.innerHTML='<div class="person-photo-viewer-header"><h2 id="personPhotoViewerTitle"></h2><button type="button" aria-label="Stäng bilden">×</button></div><div class="person-photo-viewer-image"></div>';
+ photoViewer.innerHTML='<header class="person-photo-viewer-header"><h2 id="personPhotoViewerTitle"></h2><button type="button" class="person-photo-close" aria-label="Stäng bilden">×</button></header><div class="person-photo-viewer-image" tabindex="0" role="region" aria-label="Bildyta. Nyp eller dubbeltryck för att zooma. Använd plus, minus och piltangenter på tangentbord."></div>';
  document.body.append(photoViewer);
- function closePhotoViewer(){if(photoViewer.open)photoViewer.close();photoViewer.querySelector('.person-photo-viewer-image').replaceChildren();}
- photoViewer.querySelector('button').onclick=closePhotoViewer;
+ const photoArea=photoViewer.querySelector('.person-photo-viewer-image');
+ const exitPhoto=photoViewer.querySelector('.person-photo-close');
+ let photoImage=null,photoOpener=null,photoScale=1,photoX=0,photoY=0,lastTap=null;
+ const points=new Map();
+ let ownsFullscreen=false;
+ function setPhotoFullscreen(on){
+  if(on){
+   if(!document.body.classList.contains('app-fullscreen')){
+    document.body.classList.add('app-fullscreen');ownsFullscreen=true;
+   }
+  }else if(ownsFullscreen){
+   document.body.classList.remove('app-fullscreen');ownsFullscreen=false;
+  }
+  window.NSKShellHost?.fullscreen?.(window,document.body.matches('.rink-fullscreen,.app-fullscreen'));
+ }
+ const bound=(v,min,max)=>Math.min(max,Math.max(min,v));
+ function paintPhoto(){
+  if(!photoImage)return;
+  const {clientWidth:w,clientHeight:h}=photoArea,iw=photoImage.naturalWidth,ih=photoImage.naturalHeight;
+  const fit=iw&&ih&&w&&h?Math.min(w/iw,h/ih):0;
+  const maxX=Math.max(0,((fit?iw*fit:w)*photoScale-w)/2),maxY=Math.max(0,((fit?ih*fit:h)*photoScale-h)/2);
+  photoX=bound(photoX,-maxX,maxX);photoY=bound(photoY,-maxY,maxY);
+  photoImage.style.transform='translate('+photoX+'px,'+photoY+'px) scale('+photoScale+')';
+  photoArea.dataset.zoomed=String(photoScale>1);
+ }
+ function zoomPhoto(scale,x=photoArea.clientWidth/2,y=photoArea.clientHeight/2){
+  const next=bound(scale,1,4),factor=next/photoScale;
+  if(next===1){photoX=photoY=0;}
+  else{
+   const a=x-photoArea.clientWidth/2,b=y-photoArea.clientHeight/2;
+   photoX=a-(a-photoX)*factor;photoY=b-(b-photoY)*factor;
+  }
+  photoScale=next;paintPhoto();
+ }
+ function closePhotoViewer(){
+  if(photoViewer.open)photoViewer.close();
+  if(ownsFullscreen)setPhotoFullscreen(false);
+  photoImage=null;points.clear();lastTap=null;photoArea.replaceChildren();photoViewer.querySelector('h2').textContent='';
+  const opener=photoOpener;photoOpener=null;
+  if(opener?.isConnected)opener.focus({preventScroll:true});
+ }
+ function displayPhoto(image,title,opener){
+  points.clear();lastTap=null;photoOrientation=null;photoScale=1;photoX=photoY=0;photoImage=image;photoOpener=opener;
+  image.draggable=false;image.addEventListener('load',()=>{if(photoImage===image)paintPhoto();});
+  photoViewer.querySelector('h2').textContent=title;photoArea.replaceChildren(image);
+  if(!photoViewer.open){
+   if(window.NSKShellActive===false){closePhotoViewer();return;}
+   setPhotoFullscreen(true);
+   try{photoViewer.showModal();}catch(error){closePhotoViewer();return;}
+  }
+  fitPhotoToViewport();exitPhoto.focus();
+ }
+ exitPhoto.onclick=closePhotoViewer;
  photoViewer.addEventListener('cancel',event=>{event.preventDefault();closePhotoViewer();});
- photoViewer.addEventListener('click',event=>{if(event.target===photoViewer)closePhotoViewer();});
+ photoViewer.addEventListener('close',()=>{if(!photoViewer.open&&photoImage)closePhotoViewer();});
+ photoViewer.addEventListener('keydown',event=>{
+  if(event.key==='+'||event.key==='='){event.preventDefault();zoomPhoto(photoScale+.5);}
+  else if(event.key==='-'){event.preventDefault();zoomPhoto(photoScale-.5);}
+  else if(event.key==='0'){event.preventDefault();zoomPhoto(1);}
+  else if(event.target===photoArea&&photoScale>1){
+   const moves={ArrowLeft:[34,0],ArrowRight:[-34,0],ArrowUp:[0,34],ArrowDown:[0,-34]};
+   const delta=moves[event.key];if(delta){event.preventDefault();photoX+=delta[0];photoY+=delta[1];paintPhoto();}
+  }
+ });
+ const local=(x,y)=>{const rect=photoArea.getBoundingClientRect();return [x-rect.left,y-rect.top];};
+ photoArea.addEventListener('wheel',event=>{event.preventDefault();zoomPhoto(photoScale*Math.exp(-bound(event.deltaY,-150,150)/350),...local(event.clientX,event.clientY));},{passive:false});
+ photoArea.addEventListener('dblclick',event=>{if(event.sourceCapabilities?.firesTouchEvents)return;zoomPhoto(photoScale>1?1:2,...local(event.clientX,event.clientY));});
+ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ photoArea.addEventListener('pointerdown',event=>{
+  if((event.pointerType==='mouse'&&event.button!==0)||points.size>=2)return;
+  const p={x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,touch:event.pointerType==='touch',multiple:points.size>0};
+  if(points.size){for(const other of points.values())other.multiple=true;lastTap=null;}
+  points.set(event.pointerId,p);try{photoArea.setPointerCapture?.(event.pointerId);}catch{}
+ });
+ photoArea.addEventListener('pointermove',event=>{
+  const p=points.get(event.pointerId);if(!p)return;
+  const dx=event.clientX-p.x,dy=event.clientY-p.y;
+  if(points.size===2){
+   const other=[...points.values()].find(x=>x!==p),old=distance(p,other);
+   const cx=(p.x+other.x)/2,cy=(p.y+other.y)/2;
+   p.x=event.clientX;p.y=event.clientY;
+   if(old>6){zoomPhoto(photoScale*distance(p,other)/old,...local(cx,cy));photoX+=dx/2;photoY+=dy/2;paintPhoto();}
+  }else{
+   p.x=event.clientX;p.y=event.clientY;
+   if(photoScale>1){photoX+=dx;photoY+=dy;paintPhoto();}
+  }
+ });
+ photoArea.addEventListener('pointerup',event=>{
+  const p=points.get(event.pointerId);points.delete(event.pointerId);
+  if(!p?.touch||p.multiple||Math.hypot(event.clientX-p.startX,event.clientY-p.startY)>13)return;
+  const now=Date.now();
+  if(lastTap&&now-lastTap.at<320&&Math.hypot(event.clientX-lastTap.x,event.clientY-lastTap.y)<36){
+   lastTap=null;zoomPhoto(photoScale>1?1:2,...local(event.clientX,event.clientY));
+  }else lastTap={x:event.clientX,y:event.clientY,at:now};
+ });
+ for(const type of ['pointercancel','lostpointercapture'])photoArea.addEventListener(type,event=>points.delete(event.pointerId));
+ let photoOrientation=null;
+ function fitPhotoToViewport(){
+  if(!photoImage||!photoViewer.open||!photoArea.clientWidth||!photoArea.clientHeight)return;
+  const orientation=photoArea.clientWidth>=photoArea.clientHeight?'landscape':'portrait';
+  if(photoOrientation&&photoOrientation!==orientation){
+   photoScale=1;photoX=photoY=0;points.clear();lastTap=null;
+  }
+  photoOrientation=orientation;paintPhoto();
+ }
+ window.addEventListener('resize',fitPhotoToViewport);
+ if(typeof ResizeObserver==='function')new ResizeObserver(fitPhotoToViewport).observe(photoArea);
+ window.addEventListener('pagehide',closePhotoViewer);
+ window.addEventListener('nsk:page-hide',closePhotoViewer);
  function clearPrivatePhotos(){
   closePhotoViewer();clearGallery();if(current?.kind==='coach'){current.gallery=null;controls();}
  }
  window.addEventListener('nsk:session-changed',clearPrivatePhotos);window.addEventListener('nsk:team-changed',clearPrivatePhotos);
  $('personCardAvatar').onclick=()=>{
   if(!current)return;
-  photoViewer.querySelector('h2').textContent=current.name;
-  const image=document.createElement('img');image.src=$('personCardAvatar').querySelector('img')?.src||'../icon-192.png';image.alt='Profilbild för '+current.name;
-  photoViewer.querySelector('.person-photo-viewer-image').replaceChildren(image);
+  const opener=$('personCardAvatar'),image=document.createElement('img');image.src=opener.querySelector('img')?.src||'../icon-192.png';image.alt='Profilbild för '+current.name;
+  displayPhoto(image,current.name,opener);
   window.PersonPhotos?.mount(image,current.team,current.kind,current.id);
-  photoViewer.showModal();
  };
  const recovery=document.createElement('button');recovery.type='button';recovery.hidden=true;form.after(recovery);
  const skateIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h5l1 7 7 3v4H4V9h1zM3 21h17l2-2M7 17v4m10-4v4M7 6h3m-3 3h4"/></svg>';
@@ -204,8 +307,7 @@
    preview.onclick=()=>{
     if(current!==target||target.gallery!==data)return;
     const large=document.createElement('img');large.src=src;large.alt=label+' för '+target.name;
-    photoViewer.querySelector('h2').textContent=target.name+' · '+label;
-    photoViewer.querySelector('.person-photo-viewer-image').replaceChildren(large);photoViewer.showModal();
+    displayPhoto(large,target.name+' · '+label,preview);
    };
    if(!data.canEdit)continue;
    const action=(kind,title)=>{
