@@ -50,13 +50,14 @@
  }
  async function prepareFullUpload(file){
   const photo=await compress(file);
+  const original=file.size<=5*1024*1024&&/^(?:image\/jpeg|image\/png)$/i.test(file.type)?file:null;
   const url=URL.createObjectURL(file);
   try{
    const img=new Image();img.src=url;await img.decode();
    const w=img.naturalWidth,h=img.naturalHeight,longest=Math.max(w,h);
-   if(longest<=384)return {photo,full:null};
+   if(longest<=384)return {photo,full:null,original};
    const cvs=document.createElement('canvas'),ctx=cvs.getContext('2d',{alpha:false});
-   if(!ctx)return {photo,full:null};
+   if(!ctx)return {photo,full:null,original};
    let previous=0;
    for(const maxEdge of [1600,1440,1280,1024,800]){
     const edge=Math.min(longest,maxEdge);
@@ -68,26 +69,38 @@
     for(const q of [.9,.82,.74,.66,.58,.5]){
      const data=cvs.toDataURL('image/jpeg',q);
      const full=data.startsWith('data:image/jpeg;base64,')?data.slice(23):null;
-     if(full&&full.length<=245760)return {photo,full};
+     if(full&&full.length<=245760)return {photo,full,original};
     }
    }
-   return {photo,full:null};
-  }catch{return {photo,full:null};}
+   return {photo,full:null,original};
+  }catch{return {photo,full:null,original};}
   finally{URL.revokeObjectURL(url);}
  }
  const fullPath=(kind,id)=>'/api/person-photo-full?kind='+encodeURIComponent(kind)+'&person_id='+encodeURIComponent(id);
+ const originalPath=(kind,id)=>'/api/person-photo-original?kind='+encodeURIComponent(kind)+'&person_id='+encodeURIComponent(id);
  async function storeFull(team,kind,id,prepared){
-  if(!prepared?.full)return false;
+  if(!prepared?.full&&!prepared?.original)return {original:false,full:false};
   const before=ensureSession(),epoch=generation;
   const sha=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(prepared.photo));
-  if(before!==token()||epoch!==generation||!before)return false;
+  if(before!==token()||epoch!==generation||!before)return {original:false,full:false};
   const digest=Array.from(new Uint8Array(sha),c=>c.toString(16).padStart(2,'0')).join('');
-  await request(fullPath(kind,id),team,{digest,photo:prepared.full});
-  return true;
+  const hd=prepared.full?request(fullPath(kind,id),team,{digest,photo:prepared.full}).then(()=>true,()=>false):Promise.resolve(false);
+  const raw=prepared.original?fetch(base()+originalPath(kind,id)+'&team_id='+encodeURIComponent(team)+'&digest='+digest,{
+   method:'PUT',headers:{Authorization:'Bearer '+before,'Content-Type':prepared.original.type},body:prepared.original,cache:'no-store',signal:AbortSignal.timeout(35000)
+  }).then(r=>r.ok,()=>false):Promise.resolve(false);
+  const [full,original]=await Promise.all([hd,raw]);
+  return before===token()&&epoch===generation?{original,full}:{original:false,full:false};
  }
  async function fetchFull(team,kind,id,image='profile'){
-  const data=await request(fullPath(kind,id)+'&image='+encodeURIComponent(image),team);
-  return data.photo?blobUrl(data.photo):null;
+  const before=ensureSession(),epoch=generation;
+  if(!before)return null;
+  const r=await fetch(base()+originalPath(kind,id)+'&team_id='+encodeURIComponent(team)+'&image='+encodeURIComponent(image),{
+    headers:{Authorization:'Bearer '+before},cache:'no-store',signal:AbortSignal.timeout(30000)
+  });
+  if(!r.ok||r.status===204||before!==token()||epoch!==generation)return null;
+  const blob=await r.blob();
+  if(!['image/jpeg','image/png'].includes(blob.type)||!blob.size||blob.size>5*1024*1024||before!==token()||epoch!==generation)return null;
+  return URL.createObjectURL(blob);
  }
  window.PersonPhotos={mount,get,save,gallery,blobUrl,refresh,compress,prepareFullUpload,storeFull,fetchFull,reset};
  window.addEventListener('nsk:session-changed',reset);window.addEventListener('nsk:team-changed',reset);
