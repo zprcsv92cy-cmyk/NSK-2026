@@ -43,12 +43,12 @@
     if(!date)return false;
     try{
       const response=await SharedTraining.get(date);
-      if(generation!==restoreGeneration||$('trainingDate').value!==date)return false;
+      if(generation!==restoreGeneration||$('trainingDate').value!==date||!sameTrainingSession())return false;
       const data=response.session||{};
       const fetchedHall=data.hall?'':await SharedTraining.calendarHall(date).catch(()=> '');
-      if(generation!==restoreGeneration||$('trainingDate').value!==date)return false;
+      if(generation!==restoreGeneration||$('trainingDate').value!==date||!sameTrainingSession())return false;
       const snapshot=await SharedTraining.snapshotSession(data);
-      if(generation!==restoreGeneration||$('trainingDate').value!==date)return false;
+      if(generation!==restoreGeneration||$('trainingDate').value!==date||!sameTrainingSession())return false;
       const allowed=new Set(players.map(p=>String(p.id)));
       const allowedCoaches=new Set(coaches.map(p=>String(p.id)));
       const allowedEquipment=new Set(equipment.map(p=>String(p.id)));
@@ -66,10 +66,11 @@
       const savedColorCount=Number(data.shirtColorCount);
       shirtColorCount=Number.isInteger(savedColorCount)&&savedColorCount>=2&&savedColorCount<=palette.length?savedColorCount:3;
       $('trainingShirtColorCount').value=String(shirtColorCount);
-      revision=Number(data.revision)||0;
+      revision=Number(data.revision??response.revision)||0;
       confirmedTraining=snapshot;
       loadedDate=date;const colorsStatus=$('trainingColorStatus');if(colorsStatus)colorsStatus.textContent='';
       $('trainingGoalieCount').value=String(goalieCount);
+      restoreLocalDraft(date,snapshot);
       return true;
     }catch(error){if(generation!==restoreGeneration||$('trainingDate').value!==date)return false;throw error;}
   }
@@ -81,27 +82,65 @@
   let saveBlocked=false;
   let saveGeneration=0;
   let loadedDate='';
-  function setTrainingSaveMessage(text){$('trainingStatus').textContent=text;const colors=$('trainingColorStatus');if(colors)colors.textContent=text;}
+  let draftStore,trainingToken;
+  let localDraft=false,recovering=false;
+  const online=()=>navigator.onLine!==false;
+  const sameTrainingSession=()=>!!team&&!!trainingToken&&Auth.activeTeam()===team&&Auth.getToken()===trainingToken;
+  function setTrainingSaveMessage(text,state=''){
+    const status=$('trainingStatus');status.textContent=text;status.dataset.state=state;
+    const colors=$('trainingColorStatus');if(colors){colors.textContent=text;colors.dataset.state=state;}
+  }
+  function setDraftError(detail=''){
+    setTrainingSaveMessage('Inte sparat. '+(localDraft?'Utkastet finns kvar i den här fliken.':'Dina val finns kvar i vyn men kan försvinna vid omladdning.')+(detail?' '+detail:''),'unsaved');
+  }
+  function restoreLocalDraft(date,current){
+    const stored=draftStore?.get(date);localDraft=!!stored;
+    if(!stored)return;
+    if(window.NSKTrainingDraft.equal(stored.snapshot,current)){
+      draftStore.remove(date);localDraft=false;setTrainingSaveMessage('Sparat i träningsplaneringen.','saved');return;
+    }
+    const serverRevision=revision;
+    const allowedPlayers=new Set(players.map(p=>String(p.id)));
+    const allowedStaff=new Set([...coaches.map(p=>String(p.id)),...equipment.map(p=>'equipment:'+p.id)]);
+    const snapshot={...stored.snapshot,selected:stored.snapshot.selected.filter(id=>allowedPlayers.has(id)),
+      selectedCoaches:stored.snapshot.selectedCoaches.filter(id=>allowedStaff.has(id)),
+      goalies:stored.snapshot.goalies.filter(id=>allowedPlayers.has(id))};
+    const present=new Set(snapshot.selected);
+    snapshot.goalies=snapshot.goalies.filter(id=>present.has(id));
+    snapshot.allocation=snapshot.allocation.map(group=>group.filter(id=>present.has(id)));
+    confirmedTraining=stored.base;revision=stored.revision;
+    applyTraining(snapshot);saveBlocked=true;recoveryStatus=stored.revision===serverRevision?0:409;
+    setDraftError('Ditt utkast har lästs tillbaka.');showRecovery();
+  }
   function persist(){
-    if(saveBlocked){setTrainingSaveMessage('Dina val finns kvar men är inte sparade. Använd knapparna nedan för att fortsätta.');return;}
-    if($('trainingDate').value!==loadedDate){setTrainingSaveMessage('Vänta tills träningen för valt datum har lästs in.');return;}
+    if(!sameTrainingSession())return;
     const date=$('trainingDate').value;
-    if(!date){setTrainingSaveMessage('Välj en träning först.');return;}
+    if(!date||date!==loadedDate){setTrainingSaveMessage('Vänta tills valt träningsdatum har lästs in.','reading');return;}
     preserveColorGroups();
     const snapshot=captureTraining(),base=structuredClone(queuedTraining||confirmedTraining);
+    localDraft=!!draftStore?.put(date,revision,confirmedTraining,snapshot);
+    if(saveBlocked||!online()){saveBlocked=true;setDraftError(!online()?'Ingen anslutning.':'');showRecovery();return;}
     queuedTraining=snapshot;
     const generation=++saveGeneration;
-    setTrainingSaveMessage('Sparar träningen…');
+    setTrainingSaveMessage('Sparar träningen…','saving');
     saveQueue=saveQueue.then(async()=>{
       if(saveBlocked)return;
-      if(team&&Auth.activeTeam()!==team)throw Error('Laget har ändrats. Ladda om träningsplaneringen.');
+      if(!sameTrainingSession())return;
+      if(!online())throw Error('Ingen anslutning.');
       const saved=await SharedTraining.save(date,{...snapshot,revision,base:{session:base}});
+      if(!sameTrainingSession())return;
       revision=saved.revision;confirmedTraining=saved.session||snapshot;
-      if(generation===saveGeneration&&loadedDate===date&&saved.session&&JSON.stringify(snapshot)!==JSON.stringify(saved.session))applyTraining(saved.session);
-      if(generation===saveGeneration)setTrainingSaveMessage('Sparat '+new Date().toLocaleTimeString('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit'}));
-      if(generation===saveGeneration)window.NSKShellHost?.clean?.(window);
+      if(generation===saveGeneration&&!saveBlocked){draftStore?.remove(date);localDraft=false;}
+      else if(window.NSKTrainingDraft?.equal(confirmedTraining,snapshot)){
+        const newer=draftStore?.get(date);
+        if(newer)localDraft=draftStore.put(date,revision,confirmedTraining,newer.snapshot);
+      }
+      if(generation===saveGeneration&&!saveBlocked&&loadedDate===date&&saved.session&&JSON.stringify(snapshot)!==JSON.stringify(saved.session))applyTraining(saved.session);
+      if(generation===saveGeneration&&!saveBlocked)setTrainingSaveMessage('Sparat '+new Date().toLocaleTimeString('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit'}),'saved');
+      if(generation===saveGeneration&&!saveBlocked&&saved.session) $('trainingImportStatus')?.nskReconcileImportReceipt?.(saved.session,date);
+      if(generation===saveGeneration&&!saveBlocked)window.NSKShellHost?.clean?.(window);
       return confirmedTraining;
-    }).catch(error=>{saveBlocked=true;recoveryStatus=error.status||0;setTrainingSaveMessage('Kunde inte spara. Dina val finns kvar. '+error.message);showRecovery();}).finally(()=>{if(queuedTraining===snapshot)queuedTraining=null;});
+    }).catch(error=>{if(sameTrainingSession()){saveBlocked=true;recoveryStatus=error.status||0;setDraftError(online()?'Sparningen kunde inte bekräftas.':'Ingen anslutning.');showRecovery();}}).finally(()=>{if(queuedTraining===snapshot)queuedTraining=null;});
     return saveQueue;
   }
   async function saveColors(){
@@ -128,21 +167,42 @@
     for(const [mode,label] of [['retry','Försök spara igen'],['latest','Läs senaste träningen'],...(recoveryStatus===409?[['mine','Behåll mina ändringar']]:[])]){
       const button=document.createElement('button');button.type='button';button.textContent=label;root.append(button);
       button.onclick=async()=>{
-        if(mode==='latest'&&!confirm('Läsa senaste träningen och lämna dina osparade ändringar?'))return;
-        if(mode==='mine'&&!confirm('Spara de uppgifter du själv ändrat även där en annan ledare ändrat samma uppgifter? Övriga ändringar behålls.'))return;
-        if(mode==='retry'){root.hidden=true;saveBlocked=false;persist();return;}
-        const date=loadedDate,controls=[...($('trainingPageContent')||$('trainingAttendance')).querySelectorAll('input,select,textarea,button')],disabled=controls.map(c=>c.disabled);controls.forEach(c=>c.disabled=true);
+        if(!sameTrainingSession()||recovering)return;
+        if(!online()){setDraftError('Ingen anslutning. Försök igen när nätet är tillbaka.');return;}
+        if(mode==='latest'&&!confirm('Läsa senaste träningen och ta bort ditt osparade utkast?'))return;
+        if(mode==='mine'&&!confirm('Spara dina ändringar även om en annan ledare ändrat samma uppgifter? Övriga ändringar behålls.'))return;
+        const date=loadedDate,controls=[...($('trainingPageContent')||$('trainingAttendance')).querySelectorAll('input,select,textarea,button')],disabled=controls.map(c=>c.disabled);
+
+        recovering=true;controls.forEach(c=>c.disabled=true);
+        setTrainingSaveMessage(mode==='latest'?'Läser senaste träningen…':'Kontrollerar sparningen…',mode==='latest'?'reading':'saving');
         try{
+          await saveQueue;
+          if(!sameTrainingSession()||date!==loadedDate)return;
           const latest=await SharedTraining.get(date);
-          if(!latest.session&&revision>0)throw Error('Träningen har tagits bort. Dina osparade val finns kvar.');
-          const latestRevision=latest.session===null?0:latest.session?.revision??latest.revision;
-          if(!Number.isSafeInteger(latestRevision)||latestRevision<0)throw Error('Träningens sparversion kunde inte läsas. Dina osparade val finns kvar.');
+          if(!sameTrainingSession()||date!==loadedDate)return;
+          if(mode!=='latest'&&!latest.session&&revision>0)throw Object.assign(Error('Träningen har tagits bort. Utkastet är inte skickat.'),{status:409});
+          const latestRevision=latest.session===null?0:Number(latest.session?.revision??latest.revision);
+          if(!Number.isSafeInteger(latestRevision)||latestRevision<0)throw Error('Träningens sparversion kunde inte läsas.');
           const current=await SharedTraining.snapshotSession(latest.session);
-          if(mode==='latest'){applyTraining(current);confirmedTraining=current;revision=latestRevision;}
-          else{const draft=await SharedTraining.mergeDraft(confirmedTraining,captureTraining(),current);const saved=await SharedTraining.save(date,{...draft,revision:latestRevision,base:{session:current}});confirmedTraining=saved.session||draft;revision=saved.revision;applyTraining(confirmedTraining);}
-          saveBlocked=false;root.hidden=true;$('trainingStatus').textContent=mode==='latest'?'Senaste träningen är inläst.':'Dina ändringar är sparade.';window.NSKShellHost?.clean?.(window);
-        }catch(error){recoveryStatus=error.status||0;$('trainingStatus').textContent=error.message;}
-        finally{controls.forEach((c,i)=>{if(c.isConnected)c.disabled=disabled[i];});}
+          if(!sameTrainingSession()||date!==loadedDate)return;
+          const wanted=captureTraining();
+          if(mode!=='latest'&&!window.NSKTrainingDraft?.equal(current,wanted)){
+            if(latestRevision!==revision&&mode!=='mine')throw Object.assign(Error('Träningen har ändrats av någon annan. Välj vilken version du vill behålla.'),{status:409});
+            const draft=mode==='mine'?await SharedTraining.mergeDraft(confirmedTraining,wanted,current):wanted;
+            if(!sameTrainingSession()||date!==loadedDate)return;
+            setTrainingSaveMessage('Sparar träningen…','saving');
+            const saved=await SharedTraining.save(date,{...draft,revision:latestRevision,base:{session:current}});
+            if(!sameTrainingSession()||date!==loadedDate)return;
+            confirmedTraining=saved.session||draft;revision=saved.revision;
+          }else{confirmedTraining=current;revision=latestRevision;}
+          applyTraining(confirmedTraining);
+          draftStore?.remove(date);localDraft=false;
+          $('trainingImportStatus')?.nskReconcileImportReceipt?.(confirmedTraining,date);
+          saveBlocked=false;root.hidden=true;
+          setTrainingSaveMessage(mode==='latest'?'Senaste träningen är inläst.':'Sparat i träningsplaneringen.',mode==='latest'?'reading':'saved');
+          window.NSKShellHost?.clean?.(window);
+        }catch(error){if(sameTrainingSession()){recoveryStatus=error.status||0;setDraftError(error.message);showRecovery();}}
+        finally{recovering=false;controls.forEach((c,i)=>{if(c.isConnected)c.disabled=disabled[i];});}
       };
     }
   }
@@ -697,7 +757,18 @@
     let importDraft=null;
     const issuesPanel=$('trainingImportIssues');
     const statusNode=$('trainingImportStatus');
+    let pendingReceipt=null;
+    const sameIds=(a,b)=>a.length===b.length&&a.every(id=>b.includes(id));
+    const matchesImport=(data,expected)=>sameIds(data.selected,expected.selected)&&sameIds(data.selectedCoaches,expected.selectedCoaches);
+    statusNode.nskReconcileImportReceipt=(data,date)=>{
+      if(!pendingReceipt||pendingReceipt.date!==date||loadedDate!==date||$('trainingDate').value!==date||team!==Auth.activeTeam())return;
+      const {expected,count}=pendingReceipt;pendingReceipt=null;
+      statusNode.textContent=matchesImport(data,expected)
+        ?count+' deltagare markerade som Kommer. Närvaron är sparad.'
+        :'Sparad närvaro skiljer sig från importen. Kontrollera de markerade namnen.';
+    };
     function resetImport(){
+      pendingReceipt=null;
       readSequence++;
       $('trainingImportApply').disabled=true;
       statusNode.textContent='';
@@ -875,12 +946,11 @@
       const saved=saving?await saving:null;
       if(sequence!==readSequence||date!==loadedDate||date!==$('trainingDate').value)return;
       if(!saved){
+        pendingReceipt={date,expected,count:approved.length};
         status.textContent='Importen är inte bekräftad. Dina val finns kvar i vyn.';
         return;
       }
-      const sameIds=(a,b)=>a.length===b.length&&a.every(id=>b.includes(id));
-      const matches=sameIds(saved.selected,expected.selected)&&sameIds(saved.selectedCoaches,expected.selectedCoaches);
-      status.textContent=matches
+      status.textContent=matchesImport(saved,expected)
         ?approved.length+' deltagare markerade som Kommer. Närvaron är sparad.'
         :'Närvaron är sparad. Kontrollera listan eftersom andra ändringar också sparades.';
     });
@@ -893,7 +963,7 @@
     const requestedDate=new URLSearchParams(location.search).get('date');
     const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'});
     $('trainingDate').value=/^\d{4}-\d{2}-\d{2}$/.test(requestedDate||'')?requestedDate:today;
-    const changeTraining=async()=>{try{await saveQueue;if(saveBlocked)throw Error('Sparningen misslyckades. Ladda om sidan innan du byter träning.');if(!await restore())return;renderRoster();renderCoaches();renderEquipment();renderGoalieSelectors();renderGroups();refreshTrainingChoices();$('trainingStatus').textContent='Träningen för '+loadedDate+' är inläst.';}catch(error){if(loadedDate){$('trainingDate').value=loadedDate;refreshTrainingChoices();}$('trainingStatus').textContent=error.message;}};
+    const changeTraining=async()=>{try{await saveQueue;if(saveBlocked){if(loadedDate){$('trainingDate').value=loadedDate;pickerSignature='';refreshTrainingChoices();}setDraftError('Hantera utkastet innan du byter träning.');return;}if(!await restore())return;renderRoster();renderCoaches();renderEquipment();renderGoalieSelectors();renderGroups();refreshTrainingChoices();if(!saveBlocked&&$('trainingStatus').dataset.state!=='saved')setTrainingSaveMessage('Träningen för '+loadedDate+' är inläst.','reading');}catch(error){if(loadedDate){$('trainingDate').value=loadedDate;refreshTrainingChoices();}$('trainingStatus').textContent=error.message;}};
     document.addEventListener('nsk:page-show',()=>{refreshTrainingChoices();if(loadedDate&&!saveBlocked)void changeTraining();});
     window.addEventListener('focus',()=>refreshTrainingChoices());
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTrainingChoices();});
@@ -914,6 +984,13 @@
       if(!Auth.activeTeam() && session.memberships?.length)Auth.selectTeam(session.memberships[0].team_id);
       team=Auth.activeTeam();
       if(!team)throw Error('Välj ett aktivt lag under Mitt konto.');
+      trainingToken=Auth.getToken();
+      draftStore=window.NSKTrainingDraft?.attach(session.user?.id,team);
+      window.addEventListener('nsk:session-changed',()=>{
+        if(sameTrainingSession())return;
+        for(const date of draftStore?.dates()||[])draftStore.remove(date);
+        $('trainingPageContent').hidden=true;
+      });
       let calendarError='';
       let events;
       [players,coaches,equipment,events,leaders]=await Promise.all([
@@ -925,12 +1002,13 @@
       const picker=$('trainingCalendar');
       const explicit=/^\d{4}-\d{2}-\d{2}$/.test(requestedDate||'');
       manualMode=new URLSearchParams(location.search).get('new')==='1';
-      const date=explicit?requestedDate:(manualMode?today:(choices[0]?.date||''));
+      const drafts=draftStore?.dates()||[];
+      const date=explicit?requestedDate:(drafts.length===1?drafts[0]:(manualMode?today:(choices[0]?.date||'')));
       picker.hidden=manualMode;
       $('trainingDate').value=date;$('trainingDate').hidden=!manualMode;$('trainingDate').readOnly=false;
       refreshTrainingChoices();
-      await restore();saveBlocked=false;renderRoster();renderCoaches();renderEquipment();renderGoalieSelectors();renderGroups();
-      $('trainingStatus').textContent=calendarError;
+      await restore();renderRoster();renderCoaches();renderEquipment();renderGoalieSelectors();renderGroups();
+      if(!saveBlocked&&!$('trainingStatus').dataset.state)setTrainingSaveMessage(calendarError||'Träningen är inläst.','reading');
     }catch(error){$('trainingStatus').textContent=error.message||'Kunde inte läsa truppen.';}
   });
 })();

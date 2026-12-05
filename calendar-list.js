@@ -98,27 +98,134 @@
    line.className='nsk-next-detail nsk-next-detail--'+kind;line.textContent=text;return line;
   }));
  }
+ const nowDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'});
+ const keyNumber=x=>Number.isSafeInteger(Number(x))&&Number(x)>0;
+ const navigate=url=>(window.NSKNavigate||((href)=>location.assign(href)))(url);
+ let nextEntries=[],quickLookup=null,nextLookupGen=0,quickOpening=false;
+ const identity=()=>[window.Auth?.getToken?.(),window.Auth?.activeTeam?.()];
+ const inScope=([token,team])=>Boolean(token&&team&&token===window.Auth?.getToken?.()&&team===window.Auth?.activeTeam?.());
+ const saved=(key)=>{try{return sessionStorage.getItem(key);}catch{return null;}};
+ function poolQuickChoice(snapshot,poolId,previousLag){
+  const pool=snapshot?.pool,configs=snapshot?.configs,shifts=snapshot?.shifts;
+  if(Number(pool?.id)!==poolId||pool.active===false||pool.removed||pool.removedPermanent||pool.deleting||!Array.isArray(configs)||!Array.isArray(shifts))return null;
+  const teams=Number(pool.teams),limit=Number(pool.matches);
+  if(!keyNumber(teams)||teams>16||!keyNumber(limit)||limit>64)return null;
+  const lag=teams===1?1:keyNumber(previousLag)&&Number(previousLag)<=teams?Number(previousLag):null;
+  if(!lag)return {mode:'team',poolId};
+  const rows=configs.filter(c=>Number(c.lag_no)===lag&&keyNumber(c.match_no)&&Number(c.match_no)<=limit);
+  const planned=pool.calendar_imported?rows.map(c=>Number(c.match_no)):[...Array(limit)].map((_,i)=>i+1);
+  const unique=[...new Set(planned)].sort((a,b)=>a-b);
+  for(const match of unique){
+   const matched=rows.filter(c=>Number(c.match_no)===match);
+   if(matched.length>1)return null;
+   const byten=shifts.filter(r=>Number(r.lag_no)===lag&&Number(r.match_no)===match).sort((a,b)=>a.shift_no-b.shift_no);
+   if(byten.length&&byten.every(r=>r.done===true))continue;
+   const details={poolId,lag,match};
+   if(byten.some(r=>r.done===true)&&byten.some(r=>r.done===false)&&String(pool.pool_date||'').slice(0,10)===nowDay.format(new Date()))
+    return {...details,mode:'live'};
+   const result=window.NSKCalendarMatchReadiness?.describe?.(pool,matched[0],byten,lag,match);
+   return {...details,mode:result?.[0]==='ready'?'shifts':'lineup'};
+  }
+  return null;
+ }
+ function presentAction(text,href,fn=null){
+  const action=document.getElementById('calendarNextAction');
+  action.href=href;action.textContent=text;action.onclick=fn;
+ }
+ function showPool(row){
+  const summary=row.querySelector('summary');if(!summary||!row.isConnected)return;
+  row.open=true;summary.scrollIntoView?.({block:'start'});summary.focus({preventScroll:true});
+ }
+ function fallbackPool(row){presentAction('Visa poolspelet','#activityList',e=>{
+  if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+  e.preventDefault();showPool(row);
+ });}
+ const quickLabels={team:'Välj lag',lineup:'Gör laguppställning',shifts:'Visa bytesschema',live:'Fortsätt match'};
+ const quickRoutes={team:'../lag/',lineup:'../laguppstallning/',shifts:'../bytesschema/',live:'../matchvy/'};
+ function bindPoolAction(row,choice,scope){
+  if(!choice)return fallbackPool(row);
+  if(choice.mode==='lineup'&&window.Auth?.can?.('lineup:edit',scope[1])!==true)
+   return fallbackPool(row);
+  presentAction(quickLabels[choice.mode], '#activityList',async e=>{
+   e.preventDefault();if(quickOpening||!row.isConnected||!inScope(scope))return;
+   quickOpening=true;
+   const label=document.getElementById('calendarQuickStatus');if(label)label.textContent='Kontrollerar matchläget…';
+   try{
+    const fresh=await window.DB.readCalendarMatchReadiness(choice.poolId);
+    if(!row.isConnected||!inScope(scope))return;
+    const lag=saved('nsk2_pool_id')===String(choice.poolId)?saved('nsk2_lag_nr'):null;
+    const current=poolQuickChoice(fresh,choice.poolId,lag);
+    if(!current||current.mode!==choice.mode||current.lag!==choice.lag||current.match!==choice.match){
+     quickLookup=null;renderNext(nextEntries);
+     if(label)label.textContent='Matchläget har ändrats. Välj kortets nya knapp.';return;
+    }
+    const {lag:team,match,poolId}=current;
+    sessionStorage.setItem('nsk2_pool_id',String(poolId));
+    if(team&&match){
+     sessionStorage.setItem('nsk2_lag_nr',String(team));
+     sessionStorage.setItem('nsk2_match_no',String(match));
+     sessionStorage.setItem('nsk2_team_match_'+poolId+'_'+team,String(match));
+     if(current.mode==='lineup')sessionStorage.setItem('nsk2_lineup_match_'+poolId+'_'+team,String(match));
+    }
+    if(label)label.textContent='';
+    navigate(quickRoutes[current.mode]);
+   }catch{
+    if(inScope(scope)&&label) label.textContent='Matchläget kunde inte hämtas. Försök igen eller öppna poolspelet i kalendern.';
+   }finally{quickOpening=false;}
+  });
+ }
  function renderNext(entries){
+  nextEntries=entries;
   const card=document.getElementById('calendarNextActivity');if(!card)return;
+  const live=window.NSKCalendarActiveMatch?.shown?.()||[];
   const item=nextActivity(entries);
-  card.hidden=!item;if(!item)return;
-  const {row,kind,date,time,poolStart,gathering}=item,training=kind==='training';
-  const parts=calendarDateParts(date),dateText=parts.iso;
+  card.hidden=!item&&!live.length;if(card.hidden)return;
+  const label=document.getElementById('calendarNextLabel');
+  if(live.length){
+   // Never silently pick one of two simultaneous teams.
+   const selected=live.length===1?live[0]:live.find(m=>String(m.poolId)===saved('nsk2_pool_id')&&String(m.lag)===saved('nsk2_lag_nr')&&String(m.match)===saved('nsk2_match_no'));
+   if(selected){
+    if(label)label.textContent='Pågår nu';
+    renderDateTile(card,calendarDateParts(nowDay.format(new Date())));
+    document.getElementById('calendarNextTitle').textContent='Match '+selected.match+' · Lag '+selected.lag;
+    renderNextDetails([['hall',selected.opponent||'Poolspel']]);
+    document.getElementById('calendarActiveMatches')?.setAttribute('data-quickstart-single','true');
+    presentAction('Fortsätt match','#calendarActiveMatches',async e=>{
+     e.preventDefault();const result=await window.NSKCalendarActiveMatch.open(selected);
+     const state=document.getElementById('calendarActiveMatchStatus'),status=document.getElementById('calendarQuickStatus');
+     if(!result&&status)status.textContent=state?.textContent||'Matchläget har ändrats.';
+    });
+    return;
+   }
+  }
+  document.getElementById('calendarActiveMatches')?.removeAttribute('data-quickstart-single');
+  if(!item){card.hidden=true;return;}
+  if(label)label.textContent='Nästa aktivitet';
+  const {row,kind,date,time,poolStart,gathering}=item,training=kind==='training',parts=calendarDateParts(date);
   renderDateTile(card,parts);
   const hall=(row.querySelector('.nsk-pool-hall')?.textContent||'').trim();
   const group=(row.querySelector('.calendar-kind')?.textContent||'').trim();
-  const title=training?(group||'Träning'):'Poolspel';
-  document.getElementById('calendarNextTitle').textContent=title;
+  document.getElementById('calendarNextTitle').textContent=training?(group||'Träning'):'Poolspel';
   renderNextDetails([['gathering',gathering],['time',training?time:poolStart],['hall',hall]].filter(([,text])=>text));
-  const action=document.getElementById('calendarNextAction');
-  action.href=training?'../traningsgrupper/?date='+encodeURIComponent(dateText):'#activityList';
-  action.textContent=training?'Planera träningen':'Visa poolspelet';
-  action.onclick=training?null:event=>{
-   if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-   event.preventDefault();
-   const summary=row.querySelector('summary');if(!summary||!row.isConnected)return;
-   row.open=true;summary.scrollIntoView({block:'start'});summary.focus({preventScroll:true});
-  };
+  if(training){
+   presentAction('Planera träning','../traningsgrupper/?'+new URLSearchParams({date:parts.iso,...(hall?{calendar_hall:hall}:{})}));
+   return;
+  }
+  fallbackPool(row);
+  const poolId=Number(row.dataset.readinessPool),scope=identity();
+  if(!keyNumber(poolId)||row.dataset.poolFinished==='true'||!inScope(scope)||!window.DB?.readCalendarMatchReadiness)return;
+  const previousLag=saved('nsk2_pool_id')===String(poolId)?saved('nsk2_lag_nr'):null;
+  if(quickLookup?.row===row&&inScope(quickLookup.scope)){
+   if(quickLookup.ready)bindPoolAction(row,poolQuickChoice(quickLookup.snapshot,poolId,previousLag),scope);
+   return;
+  }
+  const gen=++nextLookupGen;
+  quickLookup={row,scope,ready:false};
+  void window.DB.readCalendarMatchReadiness(poolId).then(snapshot=>{
+   if(gen!==nextLookupGen||!inScope(scope)||!row.isConnected)return;
+   quickLookup={row,scope,snapshot,ready:true,checked:Date.now()};
+   if(nextActivity(nextEntries)?.row===row)renderNext(nextEntries);
+  }).catch(()=>{});
  }
  let observer;
  function render(now=new Date()){
@@ -157,7 +264,8 @@
     return {row,date,time,poolStart,gathering,finished,kind:training?'training':'pool'};
    });
    const ordered=sortEntries(entries),up=ordered.filter(item=>!item.finished),past=ordered.filter(item=>item.finished);
-   renderNext(up);
+   const today=nowDay.format(now).replaceAll('-','');
+   renderNext(up.filter(item=>item.date>=today));
    const upTitle=document.getElementById('upcomingActivitiesTitle'),pastTitle=document.getElementById('pastActivitiesTitle');
    upTitle.textContent='Kommande ('+up.length+')';pastTitle.textContent='Avslutade ('+past.length+')';
    const toggle=document.getElementById('togglePastActivities');if(toggle){toggle.hidden=!past.length;const expanded=toggle.getAttribute('aria-expanded')==='true';toggle.textContent=expanded?'Dölj avslutade':'Visa avslutade';for(const item of past)item.row.hidden=!expanded;}for(const item of up)item.row.hidden=false;
@@ -169,12 +277,16 @@
    if(!correct){for(const item of up)root.insertBefore(item.row,actions);for(const item of past)root.append(item.row);}
   }finally{observer?.observe(root,{subtree:true,childList:true,characterData:true});}
  }
- window.NSKCalendarList={sortEntries,nextActivity,calendarDateParts,calendarActivityName,poolFirstStart,poolLocationParts,render};
+ window.NSKCalendarList={sortEntries,nextActivity,calendarDateParts,calendarActivityName,poolFirstStart,poolLocationParts,poolQuickChoice,render};
  document.addEventListener('DOMContentLoaded',()=>{
   const root=document.getElementById('activityList');if(!root)return;
   document.getElementById('togglePastActivities')?.addEventListener('click',event=>{const button=event.currentTarget;button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));render();});
   observer=new MutationObserver(()=>render());render();
   window.addEventListener('nsk:saved-pools-rendered',()=>render());
   window.addEventListener('nsk:saved-trainings-rendered',()=>render());
+  window.addEventListener('nsk:calendar-live-changed',()=>renderNext(nextEntries));
+  const refreshQuick=()=>{if(!quickLookup?.ready||Date.now()-quickLookup.checked>20000){nextLookupGen++;quickLookup=null;renderNext(nextEntries);}};
+  window.addEventListener('focus',refreshQuick);window.addEventListener('online',refreshQuick);
+  window.addEventListener('nsk:session-changed',()=>{nextLookupGen++;quickLookup=null;const status=document.getElementById('calendarQuickStatus');if(status)status.textContent='';render();});
  });
 })();

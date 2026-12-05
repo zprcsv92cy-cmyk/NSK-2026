@@ -26,17 +26,18 @@ test('training import marks both coach and material roles, counts one person and
  const dom=new JSDOM(read('traningsgrupper/index.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''),{url:'https://test.invalid/traningsgrupper/?date=2099-11-09',runScripts:'outside-only'});const w=dom.window,writes=[];let finishSave,rejectSave;
  try{await ready(w);w.structuredClone=structuredClone;w.setInterval=()=>0;w.Auth={init:async()=>({}),activeTeam:()=> 'NSK Team 18',getToken:()=> 'synthetic'};
   w.SharedTraining={listPlayers:async()=>[{id:1,full_name:'Anna Spelare'}],listCoaches:async()=>[{id:8,full_name:'Patrik Tränare'}],listEquipment:async()=>[{id:'material-8',coach_id:8,full_name:'Patrik Tränare'}],listLeaders:async()=>[{id:'leader-1',full_name:'Lisa Lagledare'}],calendarTrainings:async()=>[],upcomingDates:()=>[],calendarHall:async()=>'',snapshotSession:async data=>trainingSnapshot(data),get:async()=>({session:{...trainingSnapshot(),revision:1}}),save:async(_date,data)=>{writes.push(data);await new Promise((resolve,reject)=>{finishSave=resolve;rejectSave=reject;});return {revision:2,session:trainingSnapshot(data)};}};
-  w.eval(read('training-groups.js'));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));const get=id=>w.document.getElementById(id);
+  w.eval(read('nsk-training-draft.js'));w.eval(read('training-groups.js'));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));const get=id=>w.document.getElementById(id);
   async function until(check){for(let i=0;i<100;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw Error(get('trainingStatus').textContent);}
   await until(()=>get('trainingRoster').children.length===1);
   get('trainingImportText').value='Anmälda\nKommer 1+0\nAnna Spelare | Kan ej';get('trainingImportRead').click();
-  assert.match(get('trainingImportStatus').textContent,/Importen stoppades.*Matchade i NSK: 0 spelare.*Kommer enligt Svenskalag: 1 spelare/);
+  assert.match(get('trainingImportStatus').textContent,/0 av 1 matchade.*Importen är pausad/);
   const issue=get('trainingImportIssues');
-  assert.match(issue.textContent,/Anna Spelare · Markerad som nej/);
+  assert.match(issue.textContent,/Anna Spelare · Inte markerad som Kommer/);
   issue.querySelector('button').click();
   const pasted=get('trainingImportText');
   assert.equal(w.document.activeElement,pasted);
-  assert.equal(pasted.value.slice(pasted.selectionStart,pasted.selectionEnd),'Anna Spelare | Kan ej');
+  assert.match(pasted.value,/Anna Spelare \| Kan ej/);
+  pasted.setSelectionRange(pasted.value.lastIndexOf('Anna Spelare'),pasted.value.length);
   assert.equal(get('trainingImportApply').disabled,true);
   get('trainingImportApply').click();assert.equal(writes.length,0);
   pasted.setRangeText('Anna Spelare',pasted.selectionStart,pasted.selectionEnd);
@@ -47,15 +48,10 @@ test('training import marks both coach and material roles, counts one person and
   assert.equal(get('trainingImportApply').disabled,false);
   assert.equal(writes.length,0);
   get('trainingImportText').value='Anmälda\nKommer Kan ej Kallade\n1+2 1+2 1+2\nAnna Spelare\nPatrik Tränare\nLisa Lagledare';get('trainingImportRead').click();await until(()=>!get('trainingImportApply').disabled);
-  assert.match(get('trainingImportStatus').textContent,/1 lagledare säkert identifierade/);assert.match(get('trainingImportStatus').textContent,/Matchade i NSK: 1 spelare och 2 ledare/);
+  assert.match(get('trainingImportStatus').textContent,/1 lagledare tas inte med/);assert.match(get('trainingImportStatus').textContent,/3 av 3 matchade.*1 spelare · 2 ledare/);
   let review='';
-  w.confirm=message=>{review=message;return false;};
-  get('trainingImportApply').click();
-  assert.match(review,/fliken Kommer/);assert.match(review,/Spelare · Anna Spelare/);
-  assert.match(review,/Tränare och materialförvaltare · Patrik Tränare/);
-  assert.match(review,/2 läggs till, 0 tas bort, 0 oförändrade/);
+  assert.match(get('trainingImportEffect').textContent,/2 läggs till, 0 tas bort, 0 oförändrade/);
   assert.equal(writes.length,0);
-  w.confirm=()=>true;
   get('trainingImportApply').click();await until(()=>writes.length===1);
   assert.match(get('trainingImportStatus').textContent,/Sparar importerad/);
   assert.doesNotMatch(get('trainingImportStatus').textContent,/sparad|ersatts/);
@@ -66,13 +62,13 @@ test('training import marks both coach and material roles, counts one person and
   get('trainingImportText').value='Anna Spelare';get('trainingImportRead').click();await until(()=>!get('trainingImportApply').disabled);
   w.confirm=message=>{review=message;return false;};
   get('trainingImportApply').click();
-  assert.match(review,/0 läggs till, 1 tas bort, 1 oförändrad/);
-  assert.match(review,/Tas bort:\nTränare och materialförvaltare · Patrik Tränare/);
+  assert.match(review,/Svenskalags totalsiffra kunde inte kontrolleras/);
+  assert.match(get('trainingImportEffect').textContent,/0 läggs till, 1 tas bort, 1 oförändrad/);
   assert.equal(writes.length,1);
   w.confirm=()=>true;
   get('trainingImportApply').click();await until(()=>writes.length===2);
   rejectSave(Error('synthetic offline'));await until(()=>/inte bekräftad/.test(get('trainingImportStatus').textContent));
-  assert.match(get('trainingStatus').textContent,/Kunde inte spara/);assert.doesNotMatch(get('trainingImportStatus').textContent,/Närvaron är sparad|ersatts/);
+  assert.match(get('trainingStatus').textContent,/Inte sparat/);assert.doesNotMatch(get('trainingImportStatus').textContent,/Närvaron är sparad|ersatts/);
   assert.equal(get('trainingRoster').querySelector('input').checked,true);
   assert.equal(get('trainingCoachRoster').querySelector('input').checked,false);
   // Import while saving is blocked: don't invent a successful write/receipt.
@@ -101,7 +97,7 @@ test('image correction keeps the input and counters, enforces recheck and never 
       return {data};
     }
   };};
-  w.eval(read('training-groups.js'));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+  w.eval(read('nsk-training-draft.js'));w.eval(read('training-groups.js'));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
   const get=id=>w.document.getElementById(id);
   async function until(check){for(let i=0;i<100;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw Error(get('trainingImportStatus').textContent);}
   await until(()=>get('trainingRoster').children.length===2);
@@ -114,35 +110,28 @@ test('image correction keeps the input and counters, enforces recheck and never 
   };
   readImage();
   await until(()=>Boolean(issues.querySelector('select')));
-  assert.match(status.textContent,/Matchade i NSK: 0 spelare.*Kommer enligt Svenskalag: 1 spelare/);
+  assert.match(status.textContent,/0 av 1 matchade.*1 rad behöver kontrolleras/);
   assert.match(issues.textContent,/Mira S · Flera möjliga/);
   assert.equal(apply.disabled,true);
   assert.equal(files.files.length,0);
   const ocrCalls=calls;
-  function choose(value){const select=issues.querySelector('select');select.value=value;select.dispatchEvent(new w.Event('change'));issues.querySelector('button').click();}
+  function choose(value){const select=issues.querySelector('select');select.value=value;select.dispatchEvent(new w.Event('change'));}
   choose('coach:2');
   assert.equal(apply.disabled,true);
-  assert.match(status.textContent,/Matchade i NSK: 0 spelare och 1 ledare/);
-  assert.equal(issues.querySelector('select').value,'coach:2');
-  choose('player:1');
-  assert.equal(apply.disabled,false);
-  const select=issues.querySelector('select');
-  select.value='coach:2';select.dispatchEvent(new w.Event('change'));
+  assert.match(status.textContent,/1 av 1 matchade.*0 spelare · 1 ledare/);
+  assert.match(issues.textContent,/Ångra val: Mira Sved/);
+  issues.querySelector('.training-import-undo').click();
   assert.equal(apply.disabled,true);
   apply.click();assert.equal(writes.length,0);
-  select.value='player:1';select.dispatchEvent(new w.Event('change'));
+  choose('player:1');
   assert.equal(apply.disabled,false);
-  let asked='';
-  w.confirm=message=>{asked=message;return false;};
-  apply.click();
-  assert.match(asked,/Mira Sand/);
-  assert.doesNotMatch(asked,/Mira Sved/);
+  assert.match(get('trainingImportEffect').textContent,/ersätter närvaron/);
   assert.equal(writes.length,0);
   assert.equal(calls,ocrCalls);
 
   ocrText='Anmälda\nKommer 1+0\nMira S\nMira Sand | Kan ej';
   readImage();
-  await until(()=>/Markerad som nej/.test(issues.textContent));
+  await until(()=>/Inte markerad som Kommer/.test(issues.textContent));
   assert.equal(issues.querySelector('select'),null);
   assert.equal(apply.disabled,true);
   greenTab=1;ocrText='Anmälda\nKommer Kan ej Kallade\n1+0 1+0 1+0\nMira S';

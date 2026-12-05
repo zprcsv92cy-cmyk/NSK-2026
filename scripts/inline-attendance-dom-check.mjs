@@ -14,10 +14,10 @@ async function page(t){
  w.structuredClone=structuredClone;w.setInterval=()=>0;
  let team='NSK Team 18',calls=[],confirmCount=0;
  w.confirm=()=>{confirmCount++;return true;};
- w.Auth={init:async()=>({}),activeTeam:()=>team};
+ w.Auth={init:async()=>({user:{id:'fixture'}}),activeTeam:()=>team,getToken:()=> 'synthetic'};
  const blank={selected:['12'],selectedCoaches:[],allocation:[['12'],[],[]],goalies:[],goalieCount:0,shirtColorCount:3,hall:'Lilla Hallen'};
  w.SharedTraining={listPlayers:async()=>roster,listCoaches:async()=>[{id:'C1',full_name:'Sam Ek'}],listEquipment:async()=>[{id:'E1',full_name:'Sam Ek',coach_id:'C1'},{id:'E2',full_name:'Kim Dahl'}],listLeaders:async()=>[],calendarTrainings:async()=>[],upcomingDates:()=>[],get:async()=>({session:{...blank,revision:0}}),snapshotSession:async s=>s,calendarHall:async()=>'',save:async(date,draft)=>{calls.push({date,draft});const {base,revision,...session}=draft;return {session,revision:1};},warmImageOcr(){}};
- w.eval(getFile('../training-groups.js'));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+ w.eval(getFile('../nsk-training-draft.js'));w.eval(getFile('../training-groups.js'));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
  const until=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error($('trainingStatus').textContent+' '+$('trainingImportStatus').textContent);};
  await until(()=>$('trainingRoster').children.length===12);
  const status=()=> $('trainingImportStatus').textContent;
