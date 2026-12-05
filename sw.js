@@ -27,6 +27,7 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
   const url = new URL(req.url);
+  if(url.pathname.startsWith("/api/"))return;
   // Public capability pages must never fall back to the signed-in app.
   if(url.pathname.includes("/slipning/")||url.pathname.endsWith("/sharpening-public.js"))return;
   // deploy.json får aldrig hämtas ur cache: den styr versionskontrollen.
@@ -54,15 +55,45 @@ self.addEventListener("fetch", (event) => {
   })());
 });
 
+// One serialized store keeps late pushes from undoing newer read state.
+let badgeQueue=Promise.resolve();
+function updateNskBadge(badge,source) {
+  const operation=badgeQueue.catch(()=>{}).then(async()=>{
+    const nav=self.navigator;
+    if(typeof nav?.setAppBadge!=="function")return;
+    const cache=await caches.open("nsk-chat-icon-state-v1");
+    const key=new URL("nsk-chat-icon-state-v1",self.registration.scope).href;
+    const saved=await cache.match(key), last=saved?await saved.json():null;
+    if(source==="logout"){
+      await cache.put(key,Response.json({inactive:true}));
+      await nav.clearAppBadge?.();return;
+    }
+    const natural=x=>Number.isSafeInteger(x)&&x>=0;
+    if(!badge||typeof badge.account!=="string"||!badge.account||![badge.latest,badge.seen,badge.count].every(natural)||badge.count>badge.latest)return;
+    if(source==="push"&&(last?.inactive||last?.account&&last.account!==badge.account))return;
+    if(last?.account===badge.account&&(badge.latest<last.latest||badge.seen<last.seen))return;
+    await cache.put(key,Response.json(badge));
+    if(badge.count===0&&typeof nav.clearAppBadge==="function")await nav.clearAppBadge();
+    else await nav.setAppBadge(badge.count);
+  });
+  badgeQueue=operation.catch(()=>{});
+  return badgeQueue;
+}
+self.addEventListener("message",event=>{
+  if(event.data?.type!=="nsk-chat-icon-badge"||!event.source?.url)return;
+  if(new URL(event.source.url).origin!==new URL(self.registration.scope).origin)return;
+  event.waitUntil(updateNskBadge(event.data.badge,event.data.clear===true?"logout":"page"));
+});
+
 self.addEventListener('push',event=>{
   let payload;try{payload=event.data?.json();}catch{return;}
   if(payload?.title!=='NSK · Lagchatt')return;
   const scope=new URL(self.registration.scope);
-  event.waitUntil(self.registration.showNotification(payload.title,{
+  event.waitUntil(Promise.all([updateNskBadge(payload.badge,"push"),self.registration.showNotification(payload.title,{
     body:typeof payload.body==='string'?payload.body:'Nytt meddelande i lagchatten.',
     icon:new URL('icon-192.png',scope).href,tag:'nsk-team-chat',
     data:{nskTeamChat:true},actions:[{action:'open-chat',title:'Öppna och svara'}]
-  }));
+  })]));
 });
 self.addEventListener('notificationclick',event=>{
   if(event.notification.data?.nskTeamChat!==true)return;

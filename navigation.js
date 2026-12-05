@@ -72,6 +72,14 @@
     link.setAttribute('aria-label',chatUnread?'Lagchatt, '+(chatUnread>=100?'minst 100':chatUnread)+' olästa':'Lagchatt');
    }
   }
+  function postChatIconBadge(badge,clear=false){
+ const sw=navigator.serviceWorker;
+ try{
+  if(sw?.controller){sw.controller.postMessage({type:'nsk-chat-icon-badge',badge,clear});return;}
+  if(clear)Promise.resolve(navigator.clearAppBadge?.()).catch(()=>{});
+  else if(badge&&Number.isSafeInteger(badge.count))Promise.resolve(navigator.setAppBadge?.(badge.count)).catch(()=>{});
+ }catch{}
+}
   async function checkChatUnread(){
    if(chatBusy||document.hidden||window.NSKShellHost||!chatAllowed()||!window.Auth.getToken())return;
    const session=window.Auth.getSession(),token=window.Auth.getToken();
@@ -79,15 +87,25 @@
    const seen=()=>{try{return Math.max(0,Number(localStorage.getItem(seenKey))||0);}catch{return 0;}};
    const version=seen();chatBusy=true;
    try{
-    const response=await fetch(menuBase()+'/api/auth/team-chat?unread_after='+version,{
+    const response=await fetch(menuBase()+'/api/auth/team-chat?badge=1&floor='+version,{
      headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit',
      ...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout?{signal:AbortSignal.timeout(8000)}:{})
     });
     if(window.Auth.getToken()!==token||seen()!==version)return;
     if(!response.ok){if([401,403,404].includes(response.status)){chatUnread=null;paintChatUnread();}return;}
-    const data=await response.json();if(data.ok!==true||!Number.isInteger(data.unread))return;
+    let data=await response.json();
+    // Allow the frontend and auth worker to roll out or roll back independently.
+    if(data?.ok===true&&!data.badge&&Array.isArray(data.messages)){
+     const fallback=await fetch(menuBase()+'/api/auth/team-chat?unread_after='+version,{
+      headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit',
+      ...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout?{signal:AbortSignal.timeout(8000)}:{})});
+     if(!fallback.ok)return;
+     data=await fallback.json();
+    }
+    const value=data?.badge?.account===session.user.id?data.badge.count:data?.unread;
+    if(data?.ok!==true||!Number.isSafeInteger(value)||value<0)return;
     if(window.Auth.getToken()!==token||seen()!==version)return;
-    const previous=chatUnread;chatUnread=data.unread;paintChatUnread();
+    const previous=chatUnread;chatUnread=value;paintChatUnread();if(data.badge?.account===session.user.id)postChatIconBadge(data.badge);
     if(previous!==null&&chatUnread>previous&&currentPage!=='chatt'){
      let toast=document.getElementById('nskChatToast');
      if(!toast){toast=document.createElement('div');toast.id='nskChatToast';toast.className='nsk-chat-toast';toast.setAttribute('role','status');document.body.append(toast);}

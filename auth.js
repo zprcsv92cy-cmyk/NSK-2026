@@ -221,6 +221,7 @@
         if(sub?.endpoint===chatEndpoint)return sub.unsubscribe();
       }).catch(()=>{});
     }
+    try{navigator.serviceWorker?.controller?.postMessage({type:'nsk-chat-icon-badge',clear:true});Promise.resolve(navigator.clearAppBadge?.()).catch(()=>{});}catch{}
     clear(false);
     try { localStorage.removeItem('nsk_admin_token'); localStorage.removeItem('nsk_match_token'); } catch {}
     let revocation;
