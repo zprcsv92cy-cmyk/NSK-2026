@@ -40,3 +40,9 @@ test('a delayed card response from another session cannot populate the current s
  vm.runInNewContext(fs.readFileSync(new URL('../skate-fields.js',import.meta.url),'utf8')+'\n'+script,context);
  const pending=context.window.PersonCards.get('18','player','101');token='new-session';release();await assert.rejects(pending,/Inloggningen ändrades/);assert.equal(context.window.PersonCards.summary('18','player','101'),undefined);
 });
+
+test('uploaded profile photos use contain in the viewer, not thumbnail cropping',()=>{
+ const css=fs.readFileSync(new URL('../app.css',import.meta.url),'utf8');
+ assert.match(css,/\.person-profile-photo\.has-profile-photo\{object-fit:cover!important\}/);
+ assert.match(css,/\.person-photo-viewer-image img\.has-profile-photo\{object-fit:contain!important\}/);
+});
