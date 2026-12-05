@@ -1,8 +1,8 @@
-// NSK-2026 v874 – nätverket först, cache endast som offline-reserv.
-const CACHE_NAME = "nsk-team18-v874";
+// NSK-2026 v873 – nätverket först, cache endast som offline-reserv.
+const CACHE_NAME = "nsk-team18-v873";
 const OFFLINE_ASSETS = [
-  "./startsida/", "./app.css?v=874", "./app.js?v=874",
-  "./version.js?v=874", "./icon-192.png", "./icon-512.png"
+  "./startsida/", "./app.css?v=873", "./app.js?v=873",
+  "./version.js?v=873", "./icon-192.png", "./icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {
