@@ -13,6 +13,7 @@ w.fetch=async(url,options={})=>{const u=new URL(url);if(u.pathname==='/api/perso
 for(const file of ['skate-fields.js','person-photos.js','person-cards.js'])w.eval(fs.readFileSync(root+file,'utf8'));
 const wait=async()=>{for(let i=0;i<12;i++)await new Promise(r=>setTimeout(r,0));};
 w.PersonPhotos.compress=async()=>jpeg;
+w.PersonPhotos.prepareFullUpload=async()=>({photo:jpeg,full:null});
 for(const [kind,id] of [['player','101'],['coach','201']]){
  const row=w.document.getElementById('row-'+kind);w.PersonPhotos.mount(row,'18',kind,id);w.document.querySelector('[data-roster-name="'+kind+':'+id+'"]').click();await wait();
  assert.equal(w.document.querySelector('.person-card-photo-actions').hidden,false);assert.equal(w.document.getElementById('personCardEdit').hidden,true);assert.equal(w.document.getElementById('personPhotoCameraInput').getAttribute('capture'),'environment');

@@ -64,6 +64,24 @@
  const exitPhoto=photoViewer.querySelector('.person-photo-close');
  let photoImage=null,photoOpener=null,photoScale=1,photoX=0,photoY=0,lastTap=null;
  const points=new Map();
+ let fullUrl=null,releaseThumb=null;
+ async function upgradePhoto(image,target,key='profile'){
+  if(!window.PersonPhotos?.fetchFull||!photoViewer.open||photoImage!==image)return;
+  let url;
+  try{
+   url=await window.PersonPhotos.fetchFull(target.team,target.kind,target.id,key);
+   if(!url)return;
+   const pending=new Image();pending.src=url;await pending.decode();
+   if(photoImage!==image||!photoViewer.open)return;
+   if(fullUrl)URL.revokeObjectURL(fullUrl);
+   fullUrl=url;url=null;image.src=fullUrl;
+  }catch{}finally{if(url)URL.revokeObjectURL(url);}
+ }
+ async function keepExtra(target,upload,expected){
+  if(!upload?.full||target!==current||Auth.getToken()!==expected)return '';
+  try{await PersonPhotos.storeFull(target.team,target.kind,target.id,upload);return '';}
+  catch{return ' Miniatyren sparades, men helskärmsversionen kunde inte sparas.';}
+ }
  let ownsFullscreen=false;
  function setPhotoFullscreen(on){
   if(on){
@@ -97,6 +115,8 @@
  function closePhotoViewer(){
   if(photoViewer.open)photoViewer.close();
   if(ownsFullscreen)setPhotoFullscreen(false);
+  if(fullUrl){URL.revokeObjectURL(fullUrl);fullUrl=null;}
+  releaseThumb?.();releaseThumb=null;
   photoImage=null;points.clear();lastTap=null;photoArea.replaceChildren();photoViewer.querySelector('h2').textContent='';
   const opener=photoOpener;photoOpener=null;
   if(opener?.isConnected)opener.focus({preventScroll:true});
@@ -177,7 +197,10 @@
   if(!current)return;
   const opener=$('personCardAvatar'),image=document.createElement('img');image.src=opener.querySelector('img')?.src||'../icon-192.png';image.alt='Profilbild för '+current.name;
   displayPhoto(image,current.name,opener);
-  window.PersonPhotos?.mount(image,current.team,current.kind,current.id);
+  const thumb=opener.querySelector('img');
+  const refreshThumb=()=>{if(photoImage===image&&!fullUrl&&thumb?.src)image.src=thumb.src;};
+  thumb?.addEventListener('load',refreshThumb);releaseThumb=()=>thumb?.removeEventListener('load',refreshThumb);
+  void upgradePhoto(image,current);
  };
  const recovery=document.createElement('button');recovery.type='button';recovery.hidden=true;form.after(recovery);
  const skateIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h5l1 7 7 3v4H4V9h1zM3 21h17l2-2M7 17v4m10-4v4M7 6h3m-3 3h4"/></svg>';
@@ -308,6 +331,7 @@
     if(current!==target||target.gallery!==data)return;
     const large=document.createElement('img');large.src=src;large.alt=label+' för '+target.name;
     displayPhoto(large,target.name+' · '+label,preview);
+    void upgradePhoto(large,target,entry.id);
    };
    if(!data.canEdit)continue;
    const action=(kind,title)=>{
@@ -335,18 +359,21 @@
   await perform(async()=>{
    try{
     status(change.action==='add'?'Förbereder bilden…':'Sparar bildändringen…');
-    const data=file?{...change,photo:await PersonPhotos.compress(file)}:change;
+    const expected=Auth.getToken(),upload=file?await PersonPhotos.prepareFullUpload(file):null;
+    if(Auth.getToken()!==expected)return;
+    const data=upload?{...change,photo:upload.photo}:change;
     if(target!==current||!target.gallery?.canEdit)throw Error('Inloggningen eller kortet ändrades. Öppna kortet igen.');
     const saved=await PersonPhotos.gallery(target.team,target.id,{...data,revision:target.gallery.revision});
     if(target!==current||!target.gallery?.canEdit)return;
-    target.gallery=saved;drawGallery(target);status(change.action==='select'?'Profilbilden är uppdaterad.':change.action==='remove'?'Bilden är borttagen.':'Bilden är sparad.');
+    target.gallery=saved;drawGallery(target);const note=await keepExtra(target,upload,expected);
+    if(target===current)status((change.action==='select'?'Profilbilden är uppdaterad.':change.action==='remove'?'Bilden är borttagen.':'Bilden är sparad.')+note);
    }catch(error){
     if(error.status!==409)throw error;
     if(target===current){await fetchGallery(target);status('Bilderna ändrades av någon annan. Kontrollera galleriet och försök igen.');}
    }
   });
  }
- async function changePhoto(file,remove=false){if(!current?.canEditPhoto||!window.PersonPhotos)return;await perform(async()=>{status(remove?'Tar bort profilbild…':'Förbereder profilbild…');const target=current,photo=remove?null:await PersonPhotos.compress(file),latest=await PersonPhotos.get(target.team,target.kind,target.id);if(!latest.canEdit)throw Error('Din behörighet att ändra bilden har ändrats.');await PersonPhotos.save(target.team,target.kind,target.id,photo,latest.revision);render();status(remove?'Profilbilden är borttagen. NSK-loggan visas.':'Profilbilden är sparad och synkas med Truppen.');});}
+ async function changePhoto(file,remove=false){if(!current?.canEditPhoto||!window.PersonPhotos)return;await perform(async()=>{status(remove?'Tar bort profilbild…':'Förbereder profilbild…');const target=current,expected=Auth.getToken(),upload=remove?null:await PersonPhotos.prepareFullUpload(file),photo=upload?.photo||null;if(target!==current||Auth.getToken()!==expected)return;const latest=await PersonPhotos.get(target.team,target.kind,target.id);if(!latest.canEdit)throw Error('Din behörighet att ändra bilden har ändrats.');await PersonPhotos.save(target.team,target.kind,target.id,photo,latest.revision);const note=await keepExtra(target,upload,expected);if(target!==current)return;render();status((remove?'Profilbilden är borttagen. NSK-loggan visas.':'Profilbilden är sparad och synkas med Truppen.')+note);});}
  $('personPhotoLibrary').onclick=()=>$('personPhotoLibraryInput').click();$('personPhotoCamera').onclick=()=>$('personPhotoCameraInput').click();
  for(const id of ['personPhotoLibraryInput','personPhotoCameraInput'])$(id).onchange=event=>{const file=event.target.files?.[0];event.target.value='';if(file){if(current?.kind==='coach')void changeGallery({action:'add'},file);else void changePhoto(file);}};
  $('personPhotoRemove').onclick=()=>void changePhoto(null,true);
