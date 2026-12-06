@@ -311,7 +311,7 @@ test('shirt-color picker has short mobile labels and retains all settings and th
  assert.deepEqual(values.filter(([, ,selected])=>selected).map(([,value])=>value),['3']);
 });
 
-function fixtureForSplitTabs({greenTab=0, firstCount, recoveredCount='1+0', groupedFirst=false, cropped=false}={}){
+function fixtureForSplitTabs({greenTab=0, firstCount, recoveredCount='1+0', groupedFirst=false, cropped=false, focusedText}={}){
  const vm=require('node:vm');
  const modes=[], inputs=[];
  const width=300,height=160;
@@ -329,6 +329,7 @@ function fixtureForSplitTabs({greenTab=0, firstCount, recoveredCount='1+0', grou
      setParameters:async(params)=>modes.push(params.tessedit_pageseg_mode),
      recognize:async(input,opts,output)=>{
        inputs.push([input,output?.tsv]);
+       if(input!==file&&focusedText)return {data:{text:focusedText}};
        return modes.at(-1)==='3'
          ? {data:{text:groupedFirst?recovered:primary,tsv:cropped?'':tabRow(!groupedFirst)}}
          : {data:{text:recovered,tsv:tabRow(false)}};
@@ -350,7 +351,7 @@ function fixtureForSplitTabs({greenTab=0, firstCount, recoveredCount='1+0', grou
  vm.createContext(context);
  vm.runInContext(js.slice(js.indexOf('  const normalized ='),js.indexOf('  let importSourceCount='))+
    ';this.run=recognizeImages;this.count=attendanceSourceCount;',context);
- const run=()=>context.run([file],()=>[{kind:'player',id:1}],()=>{},{verifyTab:true,onCropped:()=>{needsReview=true}});
+ const run=()=>context.run([file],text=>[{kind:'player',id:1},...(text.includes('Bo Dahl')?[{kind:'player',id:2}]:[])],()=>{},{verifyTab:true,onCropped:()=>{needsReview=true}});
  return {run,modes,inputs,file,result:()=>({terminated,needsReview}),count:context.count};
 }
 
@@ -382,4 +383,13 @@ test('an already verified screenshot does not take the extra pass',async()=>{
  assert.match(await f.run(),/Ari Back/);
  assert.deepEqual(f.modes,['3']);
  assert.deepEqual(f.result(),{terminated:true,needsReview:false});
+});
+
+test('an incomplete verified list retries only the name column below Kommer',async()=>{
+ const f=fixtureForSplitTabs({groupedFirst:true,recoveredCount:'2+0',focusedText:'Ari Back\nBo Dahl'});
+ assert.equal(await f.run(),'Anmälda\nKommer 2+0\nAri Back\nBo Dahl');
+ assert.deepEqual(f.modes,['3','6','3']);
+ assert.equal(f.inputs.length,2);
+ assert.notEqual(f.inputs[1][0],f.file);
+ assert.equal(f.result().terminated,true);
 });

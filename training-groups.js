@@ -503,7 +503,7 @@
       const name=normalizeImportLine(line),cleaned=normalized(name);
       if(!cleaned||cleaned.length<3){if(plainNames&&name)onUnmatched?.(name,line);continue;}
       if(nonAttendingHeading.test(cleaned))break;
-      if(skip.test(cleaned))continue;
+      if(skip.test(cleaned)||!manual&&/^(?:inte|ev(?:entuellt)?) pa is$/.test(cleaned))continue;
       const declined=inlineNonAttendingName(line);
       if(declined){onNonAttending?.(declined,line);continue;}
       let matches=roster.map(person=>{
@@ -548,7 +548,7 @@
     }
     return [...found.values()];
   }
-  function verifyAttendanceTab(tsv,width,height,readPixels){
+  function verifyAttendanceTab(tsv,width,height,readPixels,onVerified){
     // In the mobile layout Svenskalag underlines the active tab in green.
     // OCR text has all three tab names, regardless of which one is active.
     const rows=new Map();
@@ -571,7 +571,7 @@
     if(!Number.isInteger(start)||start<0||end<=start)return false;
     const pixels=readPixels(start,end-start);
     const third=Math.floor(width/3);
-    let activeTab=-1;
+    let activeTab=-1,listTop=0;
     for(let row=0;row<end-start;row++){
       const green=[0,0,0];
       for(let x=0;x<3*third;x++){
@@ -583,10 +583,12 @@
       if(tabs.length!==1||green.some((count,index)=>index!==tabs[0]&&count>third*0.1))return false;
       if(activeTab!==-1&&activeTab!==tabs[0])return false;
       activeTab=tabs[0];
+      listTop=start+row+1;
     }
+    if(activeTab===0)onVerified?.(listTop);
     return activeTab===0;
   }
-  async function verifyAttendanceImage(file,tsv){
+  async function verifyAttendanceImage(file,tsv,onVerified){
     const bitmap=await createImageBitmap(file);
     const canvas=document.createElement('canvas');
     try{
@@ -594,8 +596,38 @@
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
       if(!ctx)return false;
       ctx.drawImage(bitmap,0,0);
-      return verifyAttendanceTab(tsv,canvas.width,canvas.height,(top,height)=>ctx.getImageData(0,top,canvas.width,height).data);
+      return verifyAttendanceTab(tsv,canvas.width,canvas.height,(top,height)=>ctx.getImageData(0,top,canvas.width,height).data,onVerified);
     }finally{bitmap.close();canvas.width=0;canvas.height=0;}
+  }
+  function attendanceNameRegion(bitmap,top){
+    const width=bitmap.width;
+    const left=Math.round(width*0.135), right=Math.round(width*0.92);
+    const canvas=document.createElement('canvas');
+    canvas.width=right-left;
+    canvas.height=bitmap.height-top;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(bitmap,left,top,canvas.width,canvas.height,0,0,canvas.width,canvas.height);
+    // The white attendance rows end at a sustained gray footer. Thin gray
+    // row separators must not truncate the list.
+    const samples=[0,0.25,0.5,0.75,0.99].map(x=>Math.floor(x*canvas.width));
+    const pixels=samples.map(x=>ctx.getImageData(x,0,1,canvas.height).data);
+    const minimum=Math.ceil(width*0.025);
+    let grayRows=0;
+    for(let y=0;y<canvas.height;y++){
+      const gray=pixels.every(column=>{
+        const i=y*4,red=column[i],green=column[i+1],blue=column[i+2];
+        return red>=218&&red<=244&&Math.max(red,green,blue)-Math.min(red,green,blue)<=4;
+      });
+      grayRows=gray?grayRows+1:0;
+      if(grayRows<minimum)continue;
+      const end=y-grayRows+1;
+      if(end>0){
+        canvas.height=end;
+        ctx.drawImage(bitmap,left,top,canvas.width,end,0,0,canvas.width,end);
+      }
+      break;
+    }
+    return canvas;
   }
   function croppedAttendanceText(text){
     const labels=String(text||'').split(/\r?\n/).map(normalized);
@@ -623,8 +655,9 @@
         for(let i=0;i<files.length;i++){
           setStatus('Läser bild '+(i+1)+' av '+files.length+'…');
           let result=await worker.recognize(files[i],{}, {tsv:verifyTab});
-          let text=result.data?.text||'';
-          if(verifyTab&&!await verifyAttendanceImage(files[i],result.data?.tsv)){
+          let text=result.data?.text||'',listTop=0;
+          const rememberListTop=value=>{listTop=value;};
+          if(verifyTab&&!await verifyAttendanceImage(files[i],result.data?.tsv,rememberListTop)){
             if(croppedAttendanceText(text)!==null){
               cropped=true;
             }else{
@@ -636,7 +669,7 @@
               await worker.setParameters({tessedit_pageseg_mode:'6'});
               result=await worker.recognize(files[i],{}, {tsv:true});
               text=result.data?.text||'';
-              if(!await verifyAttendanceImage(files[i],result.data?.tsv))
+              if(!await verifyAttendanceImage(files[i],result.data?.tsv,rememberListTop))
                 throw Error('Fliken Kommer kunde inte verifieras. Välj Kommer i Svenskalag och ta en ny bild.');
               if(attendanceSourceCount([firstText,text]).conflict)
                 throw Error('Importen stoppades. Svenskalags antal kunde inte läsas entydigt. Ta en ny bild där hela Kommer-listan syns.');
@@ -649,6 +682,27 @@
           let bitmap;
           try{
             bitmap=await createImageBitmap(files[i]);
+            const {count}=attendanceSourceCount([text]);
+            const initialPeople=parse(prepare(text)||'');
+            const initialPlayers=initialPeople.filter(person=>person.kind==='player').length;
+            if(listTop&&count&&(initialPlayers!==count.players||initialPeople.length-initialPlayers!==count.staff)){
+              setStatus('Läser deltagarraderna i Kommer…');
+              const region=attendanceNameRegion(bitmap,listTop);
+              try{
+                await worker.setParameters({tessedit_pageseg_mode:'6'});
+                const focused=await worker.recognize(region);
+                const focusedText='Anmälda\nKommer '+count.players+'+'+count.staff+'\n'+(focused.data?.text||'');
+                const people=parse(focusedText);
+                const playerCount=people.filter(person=>person.kind==='player').length;
+                if(playerCount===count.players&&people.length-playerCount===count.staff){
+                  texts.splice(0,texts.length,focusedText);
+                  continue;
+                }
+              }finally{
+                region.width=0;region.height=0;
+                await worker.setParameters({tessedit_pageseg_mode:'3'});
+              }
+            }
             const variants=[
               {scale:2,contrast:false},
               {scale:3,contrast:true},
