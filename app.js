@@ -1138,11 +1138,11 @@ window.NSK2App = (() => {
     coachSelect.dispatchEvent(new Event("lineup-coaches-refresh"));
   }
 
-  async function getUsedPlayersInSameMatch(poolId, currentLagNo, matchNo) {
+  async function getUsedPlayersInSameMatch(poolId, currentLagNo, matchNo, matchConfigs) {
     const used = new Set();
-    if (!poolId || typeof DB?.listPoolTeamMatchConfigs !== "function") return used;
+    if (!poolId) return used;
 
-    const rows = await DB.listPoolTeamMatchConfigs(poolId);
+    const rows = matchConfigs ?? await DB.listPoolTeamMatchConfigs?.(poolId) ?? [];
 
     const otherTeams = rows.filter(row =>
       String(row.match_no) === String(matchNo) &&
@@ -1162,7 +1162,7 @@ window.NSK2App = (() => {
     return used;
   }
 
-  async function renderLineupSelectors() {
+  async function renderLineupSelectors(matchRow, matchConfigs) {
     const box = byId("lineupSelectors");
     if (!box) return;
 
@@ -1173,18 +1173,10 @@ window.NSK2App = (() => {
 
       // All squad members must remain available in every match. The match-specific
       // list may be stale/incomplete and otherwise makes a saved ID unselectable.
-      const [players,usedSameMatchSet,initialMatchRow] = await Promise.all([
+      const [players,usedSameMatchSet] = await Promise.all([
         typeof DB?.listPlayers === "function" ? getPlayersCached() : Promise.resolve([]),
-        poolId ? getUsedPlayersInSameMatch(poolId, lagNo, currentMatchNo) : Promise.resolve(new Set()),
-        poolId && typeof DB?.getPoolTeamMatchConfig === "function"
-          ? DB.getPoolTeamMatchConfig(poolId, lagNo, currentMatchNo)
-          : Promise.resolve(null)
+        getUsedPlayersInSameMatch(poolId, lagNo, currentMatchNo, matchConfigs)
       ]);
-      let matchRow = initialMatchRow;
-
-      if (!matchRow && poolId && String(currentMatchNo) !== "1" && typeof DB?.getPoolTeamMatchConfig === "function") {
-        matchRow = await DB.getPoolTeamMatchConfig(poolId, lagNo, 1);
-      }
 
       if(sessionStorage.getItem('nsk2_pool_id')!==poolId||(sessionStorage.getItem('nsk2_lag_nr')||'1')!==lagNo||(byId('lineupMatch')?.value||'1')!==currentMatchNo)return;
       // Selection data is loaded once in fillLaguppstallningFormFromSelection.
@@ -1682,11 +1674,11 @@ window.NSK2App = (() => {
         setText('poolEquipmentMsg','Hämtar materialval…');
         materialLoad=capture(DB.getPoolMaterial(poolId));
       }
-      const [rowCurrent,row1,played]=DB.getMatchViewSnapshot
+      const [rowCurrent,row1,played,matchConfigs]=DB.getMatchViewSnapshot
         ? await DB.getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool:false}).then(({config,configs,shifts})=>[
           config,
           String(matchNo)!=='1' ? configs.find(row=>String(row.lag_no)===String(lagNo)&&String(row.match_no)==='1') : null,
-          shifts
+          shifts,configs
         ])
         : await Promise.all([
         typeof DB?.getPoolTeamMatchConfig==='function'?DB.getPoolTeamMatchConfig(poolId,lagNo,matchNo):null,
@@ -1705,7 +1697,7 @@ window.NSK2App = (() => {
 
       await renderCoachOptions();
       if(!selectedNow())return;loading(true);
-      await renderLineupSelectors();
+      await renderLineupSelectors(rowCurrent || row1, matchConfigs);
       if(!selectedNow())return;
 
       let importedMatch=null;

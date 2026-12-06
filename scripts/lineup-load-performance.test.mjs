@@ -13,8 +13,12 @@ test('match switching starts independent metadata, coach, material and shift rea
   assert.deepEqual([pool,lag,match,options.includePool],['10','1','2',false]);
   return load('snapshot',{config:{id:102,goalie_player_id:1,player_count:1},configs:[{id:101,lag_no:1,match_no:1}],shifts:[]});
  };
+ let selectorInput;
+ ctx.renderLineupSelectors=(row,configs)=>{selectorInput={row,configs};};
  await ctx.run();
  assert.deepEqual(started.sort(),['coaches','material','snapshot']);
+ assert.equal(selectorInput.row.id,102);
+ assert.equal(selectorInput.configs[0].id,101);
  let finishMaterial;
  ctx.DB.getPoolMaterial=()=>new Promise(resolve=>{finishMaterial=resolve;});
  const rendered=[];
@@ -57,4 +61,20 @@ test('Match 1 config fetch starts while fresh pool fetch is pending, and read sc
  releasePool({players_on_field:1,periods:1,period_time:1,sub_time:60});
  await pending;
  assert.deepEqual(calls,['config','lineup','write']);
+});
+
+test('same-match player exclusions reuse the loaded configurations and retain both roles',async()=>{
+ const reads=[];
+ const context={cleanUUID:value=>String(value||''),DB:{
+  async listPoolTeamMatchConfigs(){throw Error('Configuration was already loaded');},
+  async getLineup(id){reads.push(id);return [{person_type:'player',person_id:8}];}
+ }};
+ vm.runInNewContext(section('  async function getUsedPlayersInSameMatch(', '  async function renderLineupSelectors(')+';globalThis.used=getUsedPlayersInSameMatch;',context);
+ const result=await context.used('10','1','2',[
+  {id:11,lag_no:1,match_no:2,goalie_player_id:4},
+  {id:12,lag_no:2,match_no:2,goalie_player_id:7},
+  {id:13,lag_no:2,match_no:1,goalie_player_id:9}
+ ]);
+ assert.deepEqual(reads,[12]);
+ assert.deepEqual([...result],['7','8']);
 });
