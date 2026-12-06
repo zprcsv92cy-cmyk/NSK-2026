@@ -5,7 +5,7 @@ test('match switching starts independent metadata, coach, material and shift rea
  const nodes=new Map(),node=id=>{if(!nodes.has(id))nodes.set(id,{value:id==='lineupMatch'?'2':id==='lineupPlayerCount'?'1':'',dataset:{},options:[],dispatchEvent(){}});return nodes.get(id);};
  let release;const gate=new Promise(r=>release=r),started=[];
  const load=async(name,result)=>{started.push(name);await gate;return result;};
- const ctx={window:{},clearTimeout(){},byId:node,sessionStorage:{getItem:k=>k==='nsk2_pool_id'?'10':k==='nsk2_lag_nr'?'1':null},DB:{getPoolTeamMatchConfig:(_p,_l,m)=>load('config'+m,{id:100+Number(m),goalie_player_id:1,player_count:1}),getCoachSelection:()=>load('coaches',{saved:true,coach_ids:[]}),getPoolMaterial:()=>load('material',{name:'—'}),listShiftSchema:()=>load('shifts',[]),getLineup:async()=>[{person_type:'player',person_id:2,sort_order:1}]},setText(){},updateLineupEditControls(){},renderCoachOptions:async()=>{},renderLineupSelectors:async()=>{},safeInt:Number,cleanUUID:v=>String(v||''),updateVisiblePlayers(){},setActiveMatchButton(){},syncGoalieAgainstPlayers(){},syncSelectedPlayersAcrossLineup(){},loadCoachSelectionFromKV:async()=>{},updateCoachEnabledState(){},renderPoolMaterial(){}};
+ const ctx={window:{},Event,clearTimeout(){},byId:node,sessionStorage:{getItem:k=>k==='nsk2_pool_id'?'10':k==='nsk2_lag_nr'?'1':null},DB:{getPoolTeamMatchConfig:(_p,_l,m)=>load('config'+m,{id:100+Number(m),goalie_player_id:1,player_count:1}),getCoachSelection:()=>load('coaches',{saved:true,coach_ids:[]}),getPoolMaterial:()=>load('material',{name:'—'}),listShiftSchema:()=>load('shifts',[]),getLineup:async()=>[{person_type:'player',person_id:2,sort_order:1}]},setText(){},updateLineupEditControls(){},renderCoachOptions:async()=>{},renderLineupSelectors:async()=>{},safeInt:Number,cleanUUID:v=>String(v||''),updateVisiblePlayers(){},setActiveMatchButton(){},syncGoalieAgainstPlayers(){},syncSelectedPlayersAcrossLineup(){},loadCoachSelectionFromKV:async()=>{},updateCoachEnabledState(){},renderPoolMaterial(){}};
  vm.runInNewContext(section('  async function fillLaguppstallningFormFromSelection()', '  async function validateUniquePlayersPerMatch(')+';globalThis.run=fillLineupData;',ctx);
  const pending=ctx.run();assert.deepEqual(started.sort(),['coaches','config1','config2','material','shifts']);release();await pending;
  started.length=0;
@@ -15,6 +15,22 @@ test('match switching starts independent metadata, coach, material and shift rea
  };
  await ctx.run();
  assert.deepEqual(started.sort(),['coaches','material','snapshot']);
+ let finishMaterial;
+ ctx.DB.getPoolMaterial=()=>new Promise(resolve=>{finishMaterial=resolve;});
+ const rendered=[];
+ ctx.renderPoolMaterial=data=>rendered.push(data);
+ await ctx.run();
+ assert.equal(ctx.window.__nskLineupLoading,false,'a pending material read does not block the lineup');
+ assert.deepEqual(rendered,[]);
+ const oldMaterial=finishMaterial;
+ await ctx.run();
+ oldMaterial({name:'Stale material'});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(rendered,[],'the old match must not repaint the material controls');
+ const latest={name:'Current material'};
+ finishMaterial(latest);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(rendered,[latest]);
  assert.equal(ctx.window.__nskLineupLoading,false);
 });
 test('resaving an unchanged shift schedule does not issue a write or fetch its known rows again',async()=>{
