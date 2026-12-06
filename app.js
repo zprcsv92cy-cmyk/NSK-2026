@@ -1674,7 +1674,13 @@ window.NSK2App = (() => {
       const capture=promise=>Promise.resolve(promise).then(data=>({data}),error=>({error}));
       const coachLoad=capture(DB.getCoachSelection?DB.getCoachSelection(poolId,lagNo,matchNo):null);
       const materialLoad=capture(byId('poolEquipment')&&DB.getPoolMaterial?DB.getPoolMaterial(poolId):null);
-      const [rowCurrent,row1,played]=await Promise.all([
+      const [rowCurrent,row1,played]=DB.getMatchViewSnapshot
+        ? await DB.getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool:false}).then(({config,configs,shifts})=>[
+          config,
+          String(matchNo)!=='1' ? configs.find(row=>String(row.lag_no)===String(lagNo)&&String(row.match_no)==='1') : null,
+          shifts
+        ])
+        : await Promise.all([
         typeof DB?.getPoolTeamMatchConfig==='function'?DB.getPoolTeamMatchConfig(poolId,lagNo,matchNo):null,
         String(matchNo)!=='1'&&typeof DB?.getPoolTeamMatchConfig==='function'?DB.getPoolTeamMatchConfig(poolId,lagNo,1):null,
         DB.listShiftSchema?DB.listShiftSchema(poolId,lagNo,matchNo):[]
