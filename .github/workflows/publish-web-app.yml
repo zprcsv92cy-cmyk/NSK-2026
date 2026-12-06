@@ -65,7 +65,7 @@ jobs:
       - name: Run existing client safety and functionality tests
         run: |
           set -euo pipefail
-          node --test scripts/frontend-regression-guard.test.cjs scripts/training-image-import.test.cjs
+          node --test scripts/frontend-regression-guard.test.cjs scripts/training-image-import.test.cjs scripts/mobile-keyboard-visible-viewport.test.mjs
           node --check calendar-match-plan.mjs
           node --check app.js
           node --check navigation.js

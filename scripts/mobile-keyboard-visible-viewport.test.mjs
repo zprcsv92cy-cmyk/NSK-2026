@@ -138,3 +138,30 @@ test('shell with both heights shrinking hides only for editors and restores with
  f.inner.activeElement=f.input;f.window.innerHeight=740;f.window.visualViewport.height=740;f.resize();
  assert(!f.classes.has('nsk-keyboard-open'),'small browser chrome changes are not a keyboard');
 });
+
+test('rotated native Users hides the bar only until the keyboard is closed',()=>{
+ const f=fixture({nativeForm:true,nested:false,landscapePhone:true,editing:false,height:390,offset:0});
+ f.document.activeElement=f.input;f.window.visualViewport.height=205;f.resize();
+ assert(f.classes.has('nsk-keyboard-open'));assert.equal(f.styles.size,0);
+ f.window.visualViewport.height=390;f.resize();
+ assert(!f.classes.has('nsk-keyboard-open'));
+ const html=readFileSync(new URL('../anvandare/index.html',import.meta.url),'utf8');
+ assert.match(html,/screen and \(orientation:landscape\)[^{}]*\(pointer:coarse\)/);
+ assert.match(html,/body\.nsk-arena>\.arena-bottom\{position:fixed;[^{}]*display:grid/);
+});
+
+test('direct Users URLs stay native, also when the installed app opens index.html',()=>{
+ const entry=readFileSync(new URL('../shell-entry.js',import.meta.url),'utf8');
+ const origin='https://example.test';
+ function open(path,standalone){
+  const attributes={},redirects=[];
+  const window={navigator:{standalone}};window.parent=window;
+  const document={currentScript:{src:origin+'/shell-entry.js'},documentElement:{dataset:attributes,style:{}},addEventListener(){}};
+  const location=new URL(path,origin);location.replace=url=>redirects.push(url);
+  Function('window','document','location',entry)(window,document,location);
+  return {attributes,redirects};
+ }
+ assert.equal(open('/anvandare/index.html',false).attributes.nskNativeForm,'true');
+ assert.deepEqual(open('/startsida/anvandare/',true).redirects,[]);
+ assert.deepEqual(open('/anvandare/index.html?a=1#test',true).redirects,[origin+'/startsida/anvandare/?a=1#test']);
+});
