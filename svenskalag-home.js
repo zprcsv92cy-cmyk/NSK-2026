@@ -305,6 +305,8 @@
   const generation=++showGeneration;calendarReady=false;trainingSnapshot=null;
   const root=document.getElementById('svenskalagSavedEvents');
   if(!root)return;
+  const status=document.getElementById('svenskalagReadStatus');
+  if(status){status.hidden=true;status.replaceChildren();}
   try{
    await Auth.init();
    const team=Auth.activeTeam(),token=Auth.getToken();
@@ -392,7 +394,17 @@
     }
    };
    }
-  }catch(error){root.textContent='Kunde inte visa SvenskaLag-kalendern: '+(error.message||String(error));}
+  }catch(error){
+   if(generation!==showGeneration)return;
+   console.warn('SvenskaLag-kalendern kunde inte läsas',error);
+   if(!status)return;
+   const retry=document.createElement('button');
+   retry.type='button';
+   retry.textContent='Försök läsa kalendern igen';
+   retry.addEventListener('click',()=>void show(),{once:true});
+   status.replaceChildren('Kalenderaktiviteterna kunde inte läsas. ',retry);
+   status.hidden=false;
+  }
  }
  async function savedPoolState(pool,removed,permanent=false,extra={}){
   const base=String(window.APP_CONFIG?.API_URL||'https://nsk-api.peter-hasselberg.workers.dev').replace(/\/$/,''),token=Auth.getToken();

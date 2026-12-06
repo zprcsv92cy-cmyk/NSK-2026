@@ -53,3 +53,35 @@ test('training cards render before pools and survive saved-session rendering wit
   release([]);await new Promise(resolve=>setTimeout(resolve,20));
  }finally{release([]);w.close();}
 });
+
+test('a calendar network failure shows a visible read-only retry and clears on recovery',async()=>{
+ const dom=new JSDOM('<div id="svenskalagSavedEvents" hidden></div><div id="svenskalagReadStatus" hidden></div>',{url:'https://isolated.example.test/startsida/',runScripts:'outside-only'});
+ const w=dom.window;
+ const calls=[];
+ try{
+  await new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+  w.Auth={init:async()=>({}),activeTeam:()=> 'NSK Team 18',getToken:()=> 'synthetic'};
+  w.DB={listPools:async()=>[]};
+  w.nskVersionRoot=()=>new URL('https://isolated.example.test/');
+  w.TestCalendar={reconcileCalendarPools};
+  w.fetch=async(input,{method='GET'}={})=>{
+   const url=new URL(input);
+   calls.push(method);
+   if(calls.length===1)throw new TypeError('Failed to fetch');
+   if(url.pathname==='/api/lag')return Response.json({results:[{id:18,Namn:'NSK Team 18','Säsong':'2026'}]});
+   return Response.json({items:[]});
+  };
+  w.eval(readFileSync(new URL('../svenskalag-home.js',import.meta.url),'utf8').replace("await import(new URL('calendar-pool-reconcile.mjs?v='+encodeURIComponent(window.NSK_VERSION||'1'),nskVersionRoot()).href)",'window.TestCalendar'));
+  async function until(predicate){
+   for(let i=0;i<100&&!predicate();i++)await new Promise(resolve=>setTimeout(resolve,5));
+   assert.ok(predicate());
+  }
+  const status=w.document.getElementById('svenskalagReadStatus');
+  await until(()=>!status.hidden);
+  assert.match(status.textContent,/Kalenderaktiviteterna kunde inte läsas/);
+  status.querySelector('button').click();
+  await until(()=>status.hidden&&calls.length>=3);
+  assert.equal(status.textContent,'');
+  assert.ok(calls.every(method=>method==='GET'));
+ }finally{w.close();}
+});
