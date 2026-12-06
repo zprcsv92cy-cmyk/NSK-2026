@@ -1673,7 +1673,15 @@ window.NSK2App = (() => {
     try {
       const capture=promise=>Promise.resolve(promise).then(data=>({data}),error=>({error}));
       const coachLoad=capture(DB.getCoachSelection?DB.getCoachSelection(poolId,lagNo,matchNo):null);
-      const materialLoad=capture(byId('poolEquipment')&&DB.getPoolMaterial?DB.getPoolMaterial(poolId):null);
+      const materialRoot=byId('poolEquipment');
+      let materialLoad;
+      if(materialRoot&&DB.getPoolMaterial){
+        materialRoot.textContent='';
+        byId('poolEquipmentReload').hidden=true;
+        setText('poolEquipmentNames','');
+        setText('poolEquipmentMsg','Hämtar materialval…');
+        materialLoad=capture(DB.getPoolMaterial(poolId));
+      }
       const [rowCurrent,row1,played]=DB.getMatchViewSnapshot
         ? await DB.getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool:false}).then(({config,configs,shifts})=>[
           config,
@@ -1818,7 +1826,6 @@ window.NSK2App = (() => {
       catch(err) { setText('appError','Kunde inte hämta tränarval: '+(err?.message || String(err))); }
       updateCoachEnabledState();
 
-      if(byId('poolEquipment')&&DB.getPoolMaterial){const result=await materialLoad;if(!selectedNow())return;if(result.error){setText('poolEquipmentMsg','Materialvalet kunde inte hämtas.');byId('poolEquipmentReload').hidden=false;}else renderPoolMaterial(result.data,poolId);}
       if(!selectedNow())return;
       window.__nskLineupStarted=played.some(row=>row.done);
       window.__nskLineupEditing=!rowCurrent?.goalie_player_id&&!window.__nskLineupStarted;
@@ -1827,6 +1834,16 @@ window.NSK2App = (() => {
       // Remember the match whose data actually loaded, so a failed save
       // cannot leave the selector pointing at another match.
       if(byId('lineupMatch'))byId('lineupMatch').dataset.loadedMatch=String(matchNo);
+      void materialLoad?.then(result=>{
+        if(!selectedNow()||sessionStorage.getItem('nsk2_pool_id')!==poolId)return;
+        if(!result.error){
+          renderPoolMaterial(result.data,poolId);
+          setText('poolEquipmentMsg','');
+        }else{
+          setText('poolEquipmentMsg','Materialvalet kunde inte hämtas.');
+          byId('poolEquipmentReload').hidden=false;
+        }
+      });
       // Do not auto-save when merely opening another match. Save on user changes.
 
     } catch (err) {
