@@ -444,7 +444,7 @@ window.NSK2App = (() => {
           if (sel) sel.value = String(t.dataset.shiftMatchCard);
           sessionStorage.setItem("nsk2_match_no", String(t.dataset.shiftMatchCard));
           setActiveShiftMatchButton(String(t.dataset.shiftMatchCard));
-          await renderShiftSchema();
+          await renderShiftSchema(true);
           return;
         }
 
