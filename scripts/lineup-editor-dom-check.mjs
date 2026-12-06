@@ -165,4 +165,15 @@ test('per-match edits persist, Match 1 fills untouched matches and failed drafts
  assert.match(p.$('lineupMsg').textContent,/sparad för Match 1/);
  assert.deepEqual(writes.slice(beforeConcurrent).map(x=>x.config.match_no),[1]);
  assert.deepEqual(entries.get(103),concurrent,'a concurrent independent lineup remains untouched');
+
+ // Incomplete Match 1 cannot populate an empty Match 2. That warning
+ // belongs to Match 2 and must clear when the user returns to Match 1.
+ entries.set(101,[]);
+ entries.set(102,[]);
+ const beforeSwitch=writes.length;
+ await p.select(2);
+ assert.match(p.$('appError').textContent,/spelarplatser i Match 1/);
+ await p.select(1);
+ assert.equal(p.$('appError').textContent,'');
+ assert.equal(writes.length,beforeSwitch,'switching matches does not save a lineup');
 });
