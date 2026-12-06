@@ -1650,6 +1650,7 @@ window.NSK2App = (() => {
     const loading=disabled=>{byId('lineupSelectors')?.setAttribute?.('aria-busy',String(disabled));for(const field of (typeof document==='undefined'?null:document.querySelectorAll?.("#lineupSelectors select,#lineupCoach,#lineupStartTime,#lineupOpponent,#lineupPlan,#lineupPlayerCount,#lineupSaveButton,#poolEquipment,.coach-choice,[data-random-goalie]"))||[])field.disabled=disabled||window.__nskLineupClosed===true;};
     window.__nskLineupLoading=true;window.__nskLineupLoadFailed=false;window.__nskLineupEditing=false;
     updateLineupEditControls();
+    setText("appError","");
     setText("lineupMsg","");
     if(byId('lineupCompareButton')){byId('lineupCompareButton').hidden=true;byId('lineupCompareButton').disabled=false;}
     if(byId('lineupConflictComparison')){byId('lineupConflictComparison').hidden=true;byId('lineupConflictComparison').textContent='';}
@@ -1759,7 +1760,7 @@ window.NSK2App = (() => {
           setText("lineupMsg", "Uppställning hämtad från Match 1. Tryck Spara för att använda den i Match " + matchNo + ".");
         } else {
           lineup = [];
-          setText("appError", "Kunde inte kopiera en fullständig uppställning från Match 1. Inga ändringar sparades.");
+          setText("appError", "Fyll i och spara alla spelarplatser i Match 1 för att kunna kopiera uppställningen.");
         }
       }
 
