@@ -60,6 +60,13 @@ document.write('<script src="../training-groups.js?v='+window.NSK_VERSION+'"><\/
 .training-import-issues select,.training-import-issues button{box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;font-size:16px}
 .training-import-issues li button{justify-self:start}
 .training-group-count-label{flex-basis:100%;font-weight:700}
+.training-page .training-player--reorderable{grid-template-columns:minmax(0,1fr) 66px 88px}
+.training-page .training-player>span:first-child{white-space:normal;overflow-wrap:anywhere}
+.training-player-order{display:flex}
+.training-player-order button{width:44px;min-height:44px;padding:0;background:#263a53;color:#f2f7ff;border:1px solid #53667c;border-radius:7px;font-size:1.05rem}
+.training-player-order button:disabled{opacity:.42}
+.training-player-order button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+@media print{.training-page .training-player--reorderable{grid-template-columns:1fr}}
 .training-group-count-chip{display:inline-flex;padding:3px 7px;border-radius:6px;background:#263a53;color:#f2f7ff;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media print{.training-group-counts{display:none!important}}
 </style>
@@ -107,7 +114,7 @@ document.write('<script src="../training-groups.js?v='+window.NSK_VERSION+'"><\/
 <section class="card training-step-card" aria-labelledby="trainingColorsHeading">
   <h2 id="trainingColorsHeading"><span class="nsk-step no-print" aria-hidden="true">3</span> Tröjfärger</h2>
   <div class="training-controls training-color-controls"><label>Antal tröjfärger<select id="trainingShirtColorCount"><option value="2">2 färger</option><option value="3" selected>3 färger</option><option value="4">4 färger</option><option value="5">5 färger</option><option value="6">6 färger</option></select></label></div>
-  <p class="small no-print">Fördela tröjfärger jämnar ut grupperna. Flytta spelare med färgvalet vid namnet eller dra dem mellan grupperna. Ändringar sparas automatiskt.</p>
+  <p class="small no-print">Fördela tröjfärger jämnar ut grupperna. Använd ↑ och ↓ för att ändra ordningen inom färgen. Byt färg i listan vid namnet eller dra spelaren mellan grupperna. Ändringar sparas automatiskt.</p>
   <div class="training-actions training-color-actions no-print"><button type="button" id="trainingSaveColors" class="nsk-action nsk-action--primary">Spara tröjfärger</button><button type="button" id="trainingGroupButton" class="nsk-action nsk-action--neutral">Fördela tröjfärger</button></div>
   <p id="trainingGroupCounts" class="training-group-counts no-print" role="status" aria-atomic="true"></p>
   <p id="trainingColorStatus" class="training-save-status no-print" role="status" aria-live="polite"></p>
