@@ -51,6 +51,16 @@ test('shirt edits and two unnamed keepers survive reload, later naming and anoth
  p.w.close();p=await page();
  assert.equal(p.get('trainingGoalieCount').value,'2');assert.equal(p.get('trainingShirtColorCount').value,'4');assert.equal(p.get('trainingGoalies').querySelectorAll('select').length,2);
  assert.match(p.get('trainingGoalieSummary').textContent,/2 ej namngivna/);
+ const order=(direction)=>p.w.document.querySelector('[aria-label="Flytta Player 1 '+direction+' inom grön"]');
+ order('upp').click();
+ assert.equal(p.w.document.activeElement,order('ner'));
+ await p.save();
+ assert.deepEqual((await(await call('GET','',f.tokens.user)).json()).session.allocation,[[],['2'],['3'],['1','4']]);
+ p.w.close();p=await page();
+ assert.deepEqual([...p.get('trainingGroups').querySelectorAll('[data-color-index="3"] li > span:first-child')].map(n=>n.textContent),['Player 1','Player 4']);
+ order('ner').click();
+ await p.save();
+ assert.deepEqual((await(await call('GET')).json()).session.allocation,[[],['2'],['3'],['4','1']]);
  // Adding an attendee must preserve the two unnamed places.
  const fifth=p.get('trainingRoster').querySelectorAll('input')[4];fifth.checked=true;fifth.dispatchEvent(new p.w.Event('change',{bubbles:true}));await p.save();assert.equal(p.get('trainingGoalieCount').value,'2');
  // Choosing the second selector first must not move it to the first selector.

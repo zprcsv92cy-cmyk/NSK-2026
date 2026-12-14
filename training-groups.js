@@ -324,6 +324,18 @@
     allocation[targetIndex].push(id);
     persist();renderGroups();
   }
+  function movePlayerWithinColor(id,colorIndex,direction){
+    if(!sameTrainingSession()||$('trainingDate').value!==loadedDate)return;
+    const group=allocation[colorIndex];
+    if(!Array.isArray(group))return;
+    const visible=group.map(String).filter(key=>selected.has(key)&&!goalies.includes(key)&&players.some(p=>String(p.id)===key));
+    const from=visible.indexOf(id), neighbor=visible[from+direction];
+    if(from<0||!neighbor)return;
+    const next=[...group], a=next.findIndex(key=>String(key)===id), b=next.findIndex(key=>String(key)===neighbor);
+    [next[a],next[b]]=[next[b],next[a]];
+    allocation=allocation.map((ids,i)=>i===colorIndex?next:ids);
+    persist();renderGroups({id,direction});
+  }
   function renderGroupCounts(groups){
     const summary=$('trainingGroupCounts');if(!summary)return;
     const entries=groups.some(group=>group.count>0)?groups:[];
@@ -341,7 +353,8 @@
       return chip;
     }));
   }
-  function renderGroups(){
+  function renderGroups(focusOrder){
+    let nextFocus;
     const root=$('trainingGroups');root.replaceChildren();
     const available=new Map(players.map(p=>[String(p.id),p.full_name]));
     const assigned=new Set(allocation.flat().map(String));
@@ -360,9 +373,8 @@
         const id=event.dataTransfer?.getData('text/plain');
         if(id&&i>=0)movePlayerToColor(id,i);
       });
-      for(const id of ids){
-        const key=String(id);
-        if(!selected.has(key)||goalies.includes(key)||!available.has(key))continue;
+      const visibleIds=ids.map(String).filter(key=>selected.has(key)&&!goalies.includes(key)&&available.has(key));
+      for(const [position,key] of visibleIds.entries()){
         const li=document.createElement('li');li.className='training-player';li.draggable=true;
         li.addEventListener('dragstart',event=>{
           event.dataTransfer.setData('text/plain',key);
@@ -378,12 +390,28 @@
         }
         select.value=String(i);
         select.addEventListener('change',()=>movePlayerToColor(key,Number(select.value)));
-        li.append(name,select);ul.append(li);
+        li.append(name,select);
+        if(i>=0&&visibleIds.length>1){
+          li.className+=' training-player--reorderable';
+          const actions=document.createElement('span');actions.className='training-player-order no-print';
+          const controls=new Map();
+          for(const [direction,label,arrow] of [[-1,'upp','↑'],[1,'ner','↓']]){
+            const button=document.createElement('button');button.type='button';button.textContent=arrow;
+            button.setAttribute('aria-label','Flytta '+available.get(key)+' '+label+' inom '+palette[i].name.toLocaleLowerCase('sv-SE'));
+            button.disabled=position+direction<0||position+direction>=visibleIds.length;
+            button.addEventListener('click',()=>movePlayerWithinColor(key,i,direction));
+            controls.set(direction,button);actions.append(button);
+          }
+          if(focusOrder?.id===key)nextFocus=[controls.get(focusOrder.direction),controls.get(-focusOrder.direction)].find(button=>button&&!button.disabled);
+          li.append(actions);
+        }
+        ul.append(li);
       }
       if(i>=0||ul.children.length)groupCounts.push({name:heading.textContent,count:ul.children.length});
       section.append(heading,ul);root.append(section);
     }
     renderGroupCounts(groupCounts);
+    nextFocus?.focus?.({preventScroll:true});
   }
   function distribute(){
     const previous=JSON.stringify(allocation);balanceColorGroups();

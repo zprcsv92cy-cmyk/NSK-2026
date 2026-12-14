@@ -86,3 +86,25 @@ test('color summary includes unassigned skaters and has a useful empty state',()
  empty.api.renderGroups();
  assert.equal(empty.get('trainingGroupCounts').textContent,'Inga utespelare valda.');
 });
+
+test('arrow controls reorder within a color, persist the exact order, and leave all other fields alone',async()=>{
+ const initial={...base(),selected:['1','2','3','4','5'],goalies:['5'],goalieCount:1,
+  allocation:[['1','2','3'],['4'],[]]};
+ const f=fixture(initial);
+ const rows=()=>f.get('trainingGroups').children[0].children[1].children;
+ const labels=()=>rows().map(row=>row.children[0].textContent);
+ const arrows=position=>rows()[position].children[2].children;
+ f.api.renderGroups();
+ assert.equal(arrows(0)[0].disabled,true);
+ assert.equal(arrows(2)[1].disabled,true);
+ assert.equal(f.get('trainingGroups').children[1].children[1].children[0].children.length,2);
+ arrows(0)[0].fire('click');
+ assert.equal(f.writes(),0);
+ arrows(2)[0].fire('click');
+ arrows(1)[0].fire('click');
+ await f.api.queue();
+ assert.deepEqual(labels(),['Player 3','Player 1','Player 2']);
+ assert.deepEqual(f.saved(),{...initial,allocation:[['3','1','2'],['4'],[]]});
+ const reopened=fixture(f.saved());reopened.api.renderGroups();
+ assert.deepEqual(reopened.get('trainingGroups').children[0].children[1].children.map(row=>row.children[0].textContent),labels());
+});
