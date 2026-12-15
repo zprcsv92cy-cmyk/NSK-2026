@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {lineupSnapshot} from '../concurrency-merge.mjs';
+import {ShiftLock} from '../worker/production-api-v42-reference.js';
 
 const {JSDOM}=await import(process.env.NSK_JSDOM_MODULE||'jsdom');
 const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
@@ -16,7 +17,9 @@ const links=(...ids)=>ids.map(id=>({id}));
 const pool={id:10,Lag:links(11),Namn:'Test',Plats:'NSK Arena',Aktiv:true,'Antal lag':1,'Antal matcher':3,'Spelare på plan':2,Perioder:1,Periodtid:2,Bytestid:60};
 const trainingTeam={id:11,Namn:'NSK Team 18','Säsong':'2026'};
 
-async function run(app,match,swapped=false){
+async function run(app,match,swapped=false,bulkMode=null){
+ const shiftCount=bulkMode===null?2:15;
+ const gamePool={...pool,Periodtid:shiftCount};
  const dom=new JSDOM(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''),{url:'https://synthetic.example/laguppstallning/',runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window,$=id=>w.document.getElementById(id);
  const startingPlayers=swapped?[2,3,4,5]:[2,3];
@@ -27,7 +30,32 @@ async function run(app,match,swapped=false){
    Matchnummer:2,Bytenummer:i+1,Periodnummer:1,'Tid kvar':['02:00','01:00'][i],
    'Spelare på plan':links(...ids),Genomfört:false}))]]:[]);
 
- const requests=[], writes=[];
+ const requests=[], writes=[], databaseWrites=[];
+ const originalFetch=globalThis.fetch;
+ const testTables={lag:90001,spelare:90002,tranare:90003,poolspel:90004,matcher:90005,laguppstallningar:90006,bytesschema:90007,malvaktsstatistik:90008,spelaretranare:90009,matchkonfiguration:90010};
+ const lock=new ShiftLock({storage:{get:async()=>undefined}},
+   {BASEROW_TOKEN:'synthetic',BASEROW_DATABASE_ID:'999999',BASEROW_TABLE_IDS:JSON.stringify(testTables),NSK_ISOLATED_MODE:'true',
+    NSK_SHIFT_BULK_WRITES:bulkMode?'true':undefined,NSK_SHIFT_SAVE_BATCH_SIZE:'15'});
+ if(bulkMode!==null)globalThis.fetch=async (input,options={})=>{
+   const url=new URL(input),parts=url.pathname.split('/'),table=Number(parts[5]);
+   assert.equal(url.origin,'https://api.baserow.io');
+   assert.equal(new Headers(options.headers).get('authorization'),'Token synthetic');
+   await delay(measured?latency:0);
+   if(table===testTables.poolspel)return Response.json(gamePool);
+   if(table===testTables.lag)return Response.json(trainingTeam);
+   if(table===testTables.spelare)return Response.json({results:[1,2,3,4,5].map(id=>({id,Lag:links(11)}))});
+   assert.equal(table,testTables.bytesschema);
+   if(!options.method||options.method==='GET')return Response.json({results:[...shifts.values()].flat()});
+   const body=JSON.parse(options.body),items=parts[6]==='batch'?body.items:[body];
+   databaseWrites.push([options.method,items.length]);
+   const created=items.map(fields=>{
+     const n=fields.Matchnummer,rows=shifts.get(n)||[];
+     assert(!rows.some(row=>row.Bytenummer===fields.Bytenummer),'no duplicate shifts');
+     const row={...fields,id:2000+100*n+fields.Bytenummer};rows.push(row);shifts.set(n,rows);
+     return row;
+   });
+   return Response.json(parts[6]==='batch'?{items:created}:created[0]);
+ };
  let measured=false;
  const listRows=results=>Response.json({ok:true,results});
  const clone=value=>JSON.parse(JSON.stringify(value));
@@ -45,11 +73,11 @@ async function run(app,match,swapped=false){
    await delay(measured?latency:0);
    if(method==='GET'){
     if(path==='/api/lag')return listRows([trainingTeam]);
-    if(path==='/api/poolspel')return listRows([pool]);
+    if(path==='/api/poolspel')return listRows([gamePool]);
     if(path==='/api/spelare')return listRows([1,2,3,4,5].map(id=>({id,Namn:'Player '+id,Lag:links(11)})));
     if(path==='/api/tranare')return listRows([{id:20,Namn:'Coach',Lag:links(11)}]);
     if(path==='/api/spelaretranare')return listRows([]);
-    if(path==='/api/match-view-snapshot')return Response.json({ok:true,teamId:11,pool,configs:[...configs.values()],shifts:shifts.get(Number(params.get('match_no')))||[]});
+    if(path==='/api/match-view-snapshot')return Response.json({ok:true,teamId:11,pool:gamePool,configs:[...configs.values()],shifts:shifts.get(Number(params.get('match_no')))||[]});
     if(path==='/api/matchkonfiguration')return listRows([...configs.values()]);
     if(path==='/api/bytesschema')return listRows(shifts.get(Number(params.get('match_no')))||[]);
     if(path==='/api/laguppstallningar')return listRows(entries.get(Number(params.get('match_config_id'))-100)||[]);
@@ -70,6 +98,10 @@ async function run(app,match,swapped=false){
     }
     if(path==='/api/coach-selection'){writes.push(['coaches',n]); return Response.json({ok:true});}
     if(path==='/api/bytesschema/save'){
+     if(bulkMode!==null){
+      writes.push(['shifts',n]);
+      return lock.fetch(new Request('https://synthetic.internal/',{method:'POST',body:JSON.stringify({...body,action:'save'})}));
+     }
      shifts.set(n,body.shifts.map((s,i)=>({id:2000+100*n+i,Poolspel:links(10),Lagnummer:1,Matchnummer:n,Bytenummer:i+1,Periodnummer:s.period_no,'Tid kvar':s.time_left,'Spelare på plan':links(...s.players),Genomfört:false})));
      writes.push(['shifts',n]);
      return Response.json({ok:true,count:body.shifts.length});
@@ -145,18 +177,26 @@ async function run(app,match,swapped=false){
    return;
   }
   assert.equal(entries.get(match)[0]['Person-ID'],4);
-  assert.equal(shifts.get(match).length,2);
+  assert.equal(shifts.get(match).length,shiftCount);
   if(match===1){
    assert.deepEqual(writes,[['lineup',1],['shifts',1],['lineup',3],['coaches',3],['shifts',3]]);
    assert.deepEqual(entries.get(2),untouched,'independent Match 2 remains unchanged');
    assert.equal(entries.get(3)[0]['Person-ID'],4,'untouched Match 3 inherits Match 1');
    assert.equal(configs.get(3).Motståndare,'Opponent 3','its match metadata is preserved');
   }else assert.deepEqual(writes,[['lineup',2],['shifts',2]]);
-  return {ms:elapsed,gets:requests.filter(r=>r.startsWith('GET ')).length,posts:writes.length,requests};
- }finally{w.close();}
+  return {ms:elapsed,gets:requests.filter(r=>r.startsWith('GET ')).length,posts:writes.length,requests,databaseWrites};
+ }finally{w.close();globalThis.fetch=originalFetch;}
 }
 
-if(process.env.NSK_TEST_PRESERVE_SWAP==='1'){
+if(process.env.NSK_TEST_BULK_SAVE==='1'){
+ // Real save button + adapter + shift lock; only the transport and Baserow are synthetic.
+ for(const bulk of [false,true]){
+  const observations=[];
+  for(let i=0;i<samples;i++)observations.push(await run(read('app.js'),1,false,bulk));
+  assert.deepEqual(observations[0].databaseWrites,bulk?[['POST',15],['POST',15]]:Array(30).fill(['POST',1]));
+  console.log(JSON.stringify({bulk,match:1,milliseconds:observations.map(r=>r.ms),databaseWrites:observations[0].databaseWrites}));
+ }
+}else if(process.env.NSK_TEST_PRESERVE_SWAP==='1'){
  await run(read('app.js'),2,true);
  console.log('Start time saved; manually swapped player slots preserved.');
 }else for(const [version,app] of [...(process.argv[2]?[['before',readFileSync(process.argv[2],'utf8')]]:[]),['current',read('app.js')]]){
