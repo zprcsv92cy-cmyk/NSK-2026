@@ -16,12 +16,17 @@ const links=(...ids)=>ids.map(id=>({id}));
 const pool={id:10,Lag:links(11),Namn:'Test',Plats:'NSK Arena',Aktiv:true,'Antal lag':1,'Antal matcher':3,'Spelare på plan':2,Perioder:1,Periodtid:2,Bytestid:60};
 const trainingTeam={id:11,Namn:'NSK Team 18','Säsong':'2026'};
 
-async function run(app,match){
+async function run(app,match,swapped=false){
  const dom=new JSDOM(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''),{url:'https://synthetic.example/laguppstallning/',runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window,$=id=>w.document.getElementById(id);
- const configs=new Map([1,2,3].map(n=>[n,{id:100+n,Poolspel:links(10),Lagnummer:1,Matchnummer:n,Starttid:'10:0'+n,Motståndare:'Opponent '+n,Plan:'Plan 1',...(n<3?{'Antal spelare':2,Målvakt:links(1),'Spelare på plan':links(1,2,3)}:{})}]));
- const entries=new Map([1,2,3].map(n=>[n,n<3?[2,3].map((person,i)=>({id:1000+100*n+i,Poolspel:links(10),Matchkonfiguration:links(100+n),Persontyp:'Spelare','Person-ID':person,Sorteringsordning:i+1})):[]]));
- const shifts=new Map();
+ const startingPlayers=swapped?[2,3,4,5]:[2,3];
+ const configs=new Map([1,2,3].map(n=>[n,{id:100+n,Poolspel:links(10),Lagnummer:1,Matchnummer:n,Starttid:'10:0'+n,Motståndare:'Opponent '+n,Plan:'Plan 1',...(n<3?{'Antal spelare':startingPlayers.length,Målvakt:links(1),'Spelare på plan':links(1,...startingPlayers)}:{})}]));
+ const entries=new Map([1,2,3].map(n=>[n,n<3?startingPlayers.map((person,i)=>({id:1000+100*n+i,Poolspel:links(10),Matchkonfiguration:links(100+n),Persontyp:'Spelare','Person-ID':person,Sorteringsordning:i+1})):[]]));
+ const savedSwap=[[2,4],[3,5]];
+ const shifts=new Map(swapped?[[2,savedSwap.map((ids,i)=>({id:2200+i,Poolspel:links(10),Lagnummer:1,
+   Matchnummer:2,Bytenummer:i+1,Periodnummer:1,'Tid kvar':['02:00','01:00'][i],
+   'Spelare på plan':links(...ids),Genomfört:false}))]]:[]);
+
  const requests=[], writes=[];
  let measured=false;
  const listRows=results=>Response.json({ok:true,results});
@@ -113,8 +118,13 @@ async function run(app,match){
   $('lineupEditButton').click();
   assert.equal($('lineupPlayer1').value,'2');
   const untouched=clone(entries.get(2));
-  $('lineupPlayer1').value='4';
-  $('lineupPlayer1').dispatchEvent(new w.Event('change',{bubbles:true}));
+  if(swapped){
+   $('lineupStartTime').value='10:17';
+   $('lineupStartTime').dispatchEvent(new w.Event('change',{bubbles:true}));
+  }else{
+   $('lineupPlayer1').value='4';
+   $('lineupPlayer1').dispatchEvent(new w.Event('change',{bubbles:true}));
+  }
   measured=true;
   const start=performance.now();
   $('lineupSaveButton').click();
@@ -127,6 +137,13 @@ async function run(app,match){
   measured=false;
   assert.equal($('appError').textContent,'');
   assert.match($('lineupMsg').textContent,new RegExp('Laguppställning sparad för Match '+match));
+  if(swapped){
+   assert.equal(configs.get(match).Starttid,'10:17','the edited time persists');
+   assert.deepEqual(entries.get(match).map(r=>r['Person-ID']),startingPlayers);
+   assert.deepEqual(shifts.get(match).map(r=>r['Spelare på plan'].map(x=>x.id)),savedSwap,'manual Byt plats assignments must survive a time-only edit');
+   assert.deepEqual(writes,[['lineup',match]],'the save must not issue a shift write');
+   return;
+  }
   assert.equal(entries.get(match)[0]['Person-ID'],4);
   assert.equal(shifts.get(match).length,2);
   if(match===1){
@@ -139,7 +156,10 @@ async function run(app,match){
  }finally{w.close();}
 }
 
-for(const [version,app] of [...(process.argv[2]?[['before',readFileSync(process.argv[2],'utf8')]]:[]),['current',read('app.js')]]){
+if(process.env.NSK_TEST_PRESERVE_SWAP==='1'){
+ await run(read('app.js'),2,true);
+ console.log('Start time saved; manually swapped player slots preserved.');
+}else for(const [version,app] of [...(process.argv[2]?[['before',readFileSync(process.argv[2],'utf8')]]:[]),['current',read('app.js')]]){
  for(const match of [1,2,'switch']){
   const observations=[];
   for(let i=0;i<samples;i++)observations.push(await run(app,match));

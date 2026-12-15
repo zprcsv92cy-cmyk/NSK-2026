@@ -1966,7 +1966,7 @@ window.NSK2App = (() => {
     return shifts;
   }
 
-  async function regenerateShiftSchemaFor(poolId, lagNo, matchNo, knownShifts, knownPool) {
+  async function regenerateShiftSchemaFor(poolId, lagNo, matchNo, knownShifts, knownPool, { preserveExisting = false } = {}) {
     if (!knownPool && typeof DB?.getPool !== "function") return [];
     const readSource=async()=>{
       const [pool,row]=await Promise.all([
@@ -2014,7 +2014,17 @@ window.NSK2App = (() => {
     });
 
     const existing=knownShifts||(DB.listShiftSchema?await DB.listShiftSchema(poolId,lagNo,matchNo):[]);
-    const unchanged=existing.length===shifts.length&&existing.every((row,i)=>Number(row.shift_no)===i+1&&Number(row.period_no)===shifts[i].period_no&&row.time_left===shifts[i].time_left&&JSON.stringify((row.players_json||[]).map(String))===JSON.stringify(shifts[i].players.map(String)));
+    // Match-info and coach edits do not affect player slots. A valid saved
+    // schedule may include intentional swaps and need not equal the default.
+    const sameStructure=existing.length===shifts.length&&existing.every((row,i)=>
+      Number(row.shift_no)===i+1&&Number(row.period_no)===shifts[i].period_no&&row.time_left===shifts[i].time_left);
+    if(preserveExisting&&sameStructure){
+      const onRoster=new Set(playerIds);
+      const saved=existing.map((row,i)=>({...shifts[i],players:Array.isArray(row.players_json)?row.players_json.map(String):[]}));
+      if(saved.every((row,i)=>row.players.length===shifts[i].players.length&&
+        new Set(row.players).size===row.players.length&&row.players.every(id=>onRoster.has(id))))return saved;
+    }
+    const unchanged=sameStructure&&existing.every((row,i)=>JSON.stringify((row.players_json||[]).map(String))===JSON.stringify(shifts[i].players.map(String)));
     if (!unchanged&&typeof DB?.saveShiftSchema === "function") {
       await DB.saveShiftSchema(poolId, lagNo, matchNo, shifts);
     }
@@ -2024,6 +2034,7 @@ window.NSK2App = (() => {
   // Capture the selected match and fields before entering the write queue.
   // Never read another match's controls from a delayed queued save.
   let lineupSaveChain = Promise.resolve();
+  const pendingLineupShiftBuilds = new Set();
   function captureLineupSnapshot() {
     const snapshot = {
       poolId: sessionStorage.getItem("nsk2_pool_id") || "",
@@ -2106,7 +2117,17 @@ window.NSK2App = (() => {
       // Lägg pool- och konfigurationsläsningarna parallellt efter sparningen.
       const latestShifts=recovered?await DB.listShiftSchema(poolId,lagNo,matchNo,{fresh:true,timeoutMs:10000}):played;
       if(recovered&&latestShifts.some(r=>r.done))throw Error('Laguppställningen är sparad, men matchen har startat. Bytesschemat ändrades inte.');
-      if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,latestShifts,firstMatchPool);else if(latestShifts.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
+      // The confirmed edit base, not the current shift lines, tells us
+      // whether a coach actually changed the order of the outfield slots.
+      const priorSlots=expected?.entries?.filter(r=>r.type==='player').map(r=>String(r.person));
+      const identicalSlots=expected?.config&&Number(expected.config.player_count)===playerCount&&
+        String(expected.config.goalie_player_id)===String(goalie)&&
+        priorSlots?.length===selectedPlayers.length&&priorSlots.every((id,i)=>id===selectedPlayers[i]);
+      if(!identicalSlots)pendingLineupShiftBuilds.add(baseKey);
+      // A retry after saving a changed lineup must still finish its rebuild.
+      const preserveExisting=identicalSlots&&!pendingLineupShiftBuilds.has(baseKey);
+      if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,latestShifts,firstMatchPool,{preserveExisting});else if(latestShifts.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
+      pendingLineupShiftBuilds.delete(baseKey);
       lineupSaveFailed=false;
       if(firstMatchPool){
         const batchSize=3;
