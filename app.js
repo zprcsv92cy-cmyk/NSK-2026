@@ -2111,12 +2111,6 @@ window.NSK2App = (() => {
       let recovered=false;
       if(DB.saveFullLineup){const saved=await DB.saveFullLineup(matchConfig,selectedPlayers.map(Number),coachIds.map(Number),expected);if(saved?.base)lineupBases.set(baseKey,saved.base);recovered=!!saved?.recovered;}
       else{const matchRow=await DB.savePoolTeamMatchConfig(matchConfig);await DB.saveLineup(matchRow.id,selectedPlayers.map(Number),coachIds.map(Number));}
-      // Match 1 needs pool settings both for shift regeneration and for
-      // inheriting the lineup. Reuse the same read instead of fetching twice.
-      const firstMatchPool = String(matchNo)==='1'&&!emptyDraft ? DB.getPool(poolId) : null;
-      // Lägg pool- och konfigurationsläsningarna parallellt efter sparningen.
-      const latestShifts=recovered?await DB.listShiftSchema(poolId,lagNo,matchNo,{fresh:true,timeoutMs:10000}):played;
-      if(recovered&&latestShifts.some(r=>r.done))throw Error('Laguppställningen är sparad, men matchen har startat. Bytesschemat ändrades inte.');
       // The confirmed edit base, not the current shift lines, tells us
       // whether a coach actually changed the order of the outfield slots.
       const priorSlots=expected?.entries?.filter(r=>r.type==='player').map(r=>String(r.person));
@@ -2126,6 +2120,12 @@ window.NSK2App = (() => {
       if(!identicalSlots)pendingLineupShiftBuilds.add(baseKey);
       // A retry after saving a changed lineup must still finish its rebuild.
       const preserveExisting=identicalSlots&&!pendingLineupShiftBuilds.has(baseKey);
+      // Match 1 needs pool settings both for shift regeneration and for
+      // inheriting the lineup. Reuse the same read instead of fetching twice.
+      const firstMatchPool = String(matchNo)==='1'&&!emptyDraft ? DB.getPool(poolId) : null;
+      // Lägg pool- och konfigurationsläsningarna parallellt efter sparningen.
+      const latestShifts=recovered?await DB.listShiftSchema(poolId,lagNo,matchNo,{fresh:true,timeoutMs:10000}):played;
+      if(recovered&&latestShifts.some(r=>r.done))throw Error('Laguppställningen är sparad, men matchen har startat. Bytesschemat ändrades inte.');
       if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,latestShifts,firstMatchPool,{preserveExisting});else if(latestShifts.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
       pendingLineupShiftBuilds.delete(baseKey);
       lineupSaveFailed=false;
