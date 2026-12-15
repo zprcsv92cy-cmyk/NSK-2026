@@ -53,6 +53,8 @@ jobs:
         run: NSK_TEST_PRESERVE_SWAP=1 NSK_TEST_LATENCY_MS=1 NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node scripts/lineup-save-latency-check.mjs
       - name: Verify bulk shift writes when saving a lineup
         run: NSK_TEST_BULK_SAVE=1 NSK_TEST_LATENCY_MS=1 NSK_TEST_SAMPLES=1 NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node scripts/lineup-save-latency-check.mjs
+      - name: Verify the lean save path for matches 2 to 4
+        run: NSK_TEST_LATER_MATCH_SAVE=1 NSK_TEST_LATENCY_MS=1 NSK_TEST_SAMPLES=1 NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node scripts/lineup-save-latency-check.mjs
       - name: Verify the multi-match player swap through Bytesschema
         run: NSK_JSDOM_MODULE="$RUNNER_TEMP/training-dom/node_modules/jsdom/lib/api.js" node --test scripts/pool-shift-swap-dom-check.mjs
       - name: Verify shift check and uncheck through UI, client and production lock

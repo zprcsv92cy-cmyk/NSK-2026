@@ -220,7 +220,8 @@ window.DB = (() => {
 
   async function getPoolTeamMatchConfig(poolId,lagNo,matchNo){return (await listPoolTeamMatchConfigs(poolId)).find(r=>r.lag_no==lagNo&&r.match_no==matchNo)||null}
   async function getPlayersOnField(poolId,lagNo,matchNo){const [players,configs]=await Promise.all([listPlayers(),listPoolTeamMatchConfigs(poolId)]);const row=configs.find(r=>r.lag_no==lagNo&&r.match_no==matchNo)||configs.find(r=>r.lag_no==lagNo&&r.match_no===1);return row?.players_on_field?.length?players.filter(p=>row.players_on_field.includes(p.id)):players}
-  async function getLineup(matchConfigId){return (await rows('laguppstallningar',await teamId(),false,{match_config_id:matchConfigId})).filter(r=>first(r.Matchkonfiguration)==id(matchConfigId)).map(r=>({id:r.id,pool_id:first(r.Poolspel),match_config_id:id(matchConfigId),person_type:(typeof r.Persontyp==='object'?r.Persontyp?.value:r.Persontyp)==='Spelare'?'player':(typeof r.Persontyp==='object'?r.Persontyp?.value:r.Persontyp)==='Tränare'?'coach':null,person_id:num(r['Person-ID']),sort_order:num(r.Sorteringsordning)})).filter(r=>r.person_id&&r.person_type).sort((a,b)=>a.sort_order-b.sort_order)}
+  async function getTeamLineup(matchConfigId,team){return (await rows('laguppstallningar',team,false,{match_config_id:matchConfigId})).filter(r=>first(r.Matchkonfiguration)==id(matchConfigId)).map(r=>({id:r.id,pool_id:first(r.Poolspel),match_config_id:id(matchConfigId),person_type:(typeof r.Persontyp==='object'?r.Persontyp?.value:r.Persontyp)==='Spelare'?'player':(typeof r.Persontyp==='object'?r.Persontyp?.value:r.Persontyp)==='Tränare'?'coach':null,person_id:num(r['Person-ID']),sort_order:num(r.Sorteringsordning)})).filter(r=>r.person_id&&r.person_type).sort((a,b)=>a.sort_order-b.sort_order)}
+  async function getLineup(matchConfigId){return getTeamLineup(matchConfigId,await teamId());}
   async function listUsedPlayersInPool(poolId,currentLagNo){
     const team=await teamId();
     const [configs,lineups]=await Promise.all([
@@ -241,7 +242,7 @@ window.DB = (() => {
     return normalizeMatchShifts(await read('bytesschema',await teamId(read),false,{pool_id:poolId,lag_no:lagNo,match_no:matchNo}),poolId,lagNo,matchNo);
   }
   let matchSnapshotUnavailableUntil=0;
-  async function getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool=true,timeoutMs}={}){
+  async function getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool=true,includePoolState=true,timeoutMs}={}){
     const token=window.Auth?.getToken?.(), activeTeam=window.Auth?.activeTeam?.();
     const assertSession=()=>{
       if(window.Auth?.getToken?.()!==token||window.Auth?.activeTeam?.()!==activeTeam)
@@ -259,7 +260,7 @@ window.DB = (() => {
       return fallback();
     if(!token)throw Error('Personlig inloggning och lagval krävs för poolspel och matcher');
     const query=new URLSearchParams({pool_id:poolId,lag_no:lagNo,match_no:matchNo});
-    if(includePool&&window.APP_CONFIG?.POOL_REMOVAL_STATE_ENABLED===true)query.set('pool_state','1');
+    if(includePool&&includePoolState&&window.APP_CONFIG?.POOL_REMOVAL_STATE_ENABLED===true)query.set('pool_state','1');
     const response=await fetch(API+'/api/match-view-snapshot?'+query,{cache:'no-store',headers:{Authorization:'Bearer '+token},...(timeoutMs && typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? {signal:AbortSignal.timeout(timeoutMs)} : {})});
     const unsupported=response.status===404||response.status===403&&
       (await response.clone().json().catch(()=>null))?.error==='Behörighetskontrollerad läsning krävs';
@@ -280,6 +281,33 @@ window.DB = (() => {
       config:selectConfig(configs),configs,
       pool:!includePool||data.pool===null?null:normalizePool(data.pool,data.teamId,data.poolState)
     };
+  }
+  async function getSavedLineupShiftSource(poolId,lagNo,matchNo,{configId,team}={}){
+    const token=window.Auth?.getToken?.(), activeTeam=window.Auth?.activeTeam?.();
+    const sameSession=()=>window.Auth?.getToken?.()===token&&window.Auth?.activeTeam?.()===activeTeam;
+    const assertSession=()=>{if(!sameSession())throw Error('Inloggningen eller lagvalet ändrades. Försök igen.');};
+    // Both reads start after the write. Use its confirmed row and the formerly
+    // resolved team only to read in parallel, not as the source of truth.
+    // The lineup endpoint still authorizes the read independently.
+    const snapshotRequest=getMatchViewSnapshot(poolId,lagNo,matchNo,{includePoolState:false});
+    const canReadTogether=scopedCollectionsEnabled()&&positive(configId)&&positive(team);
+    const parallelLineup=canReadTogether?
+      getTeamLineup(configId,team).then(value=>({value}),error=>({error})):null;
+    const {pool,config:sourceRow,shifts}=await snapshotRequest;
+    assertSession();
+    if(!pool||!sourceRow?.id)throw Error('Den sparade matchen kunde inte läsas. Försök igen.');
+    let lineup=[];
+    if(!shifts.some(row=>row.done)){
+      if(parallelLineup&&sourceRow.id===configId&&pool.team_id===team){
+        const result=await parallelLineup;
+        if('error' in result)throw result.error;
+        lineup=result.value;
+      }else{
+        lineup=positive(pool.team_id)?await getTeamLineup(sourceRow.id,pool.team_id):await getLineup(sourceRow.id);
+      }
+    }
+    assertSession();
+    return {pool,sourceRow,lineup,shifts};
   }
   // Målvaktsstatistik härleds från sparade matchkonfigurationer.
   // Endast matcher med en vald målvakt räknas; tomma statistikposter ignoreras.
@@ -534,7 +562,7 @@ window.DB = (() => {
       return matchRequest(`/api/bytesschema/${shift.id}/done`,{done:!!done},options);
     });
   }
-  return {withReadSnapshot,invalidateReads,getMatchViewSnapshot,listPlayers,listCoaches,listStaff,listPools,getPool,listPoolTeamMatchConfigs,getPoolTeamMatchConfig,getPlayersOnField,getLineup,listUsedPlayersInPool,listShiftSchema,listGoalieStats,listPlayerMatchStats,listPoolSelectionStats,listPlayerCoachMap,
+  return {withReadSnapshot,invalidateReads,getMatchViewSnapshot,getSavedLineupShiftSource,listPlayers,listCoaches,listStaff,listPools,getPool,listPoolTeamMatchConfigs,getPoolTeamMatchConfig,getPlayersOnField,getLineup,listUsedPlayersInPool,listShiftSchema,listGoalieStats,listPlayerMatchStats,listPoolSelectionStats,listPlayerCoachMap,
     addPlayer,updatePlayer,deletePlayer:rowId=>serialWrite(()=>adminRequest(`/api/spelare/${encodeURIComponent(rowId)}`,'DELETE',{})),addCoach,updateCoach,deleteCoach:rowId=>serialWrite(()=>adminRequest(`/api/tranare/${encodeURIComponent(rowId)}`,'DELETE',{})),addEquipmentCoach,addStaff:(role,name)=>writeStaff('POST',role,null,name),updateStaff:(role,rowId,name)=>writeStaff('PATCH',role,rowId,name),deleteStaff:(role,rowId)=>writeStaff('DELETE',role,rowId,''),updatePoolTeams,addPool,updatePool,updatePoolActive,deletePool:async rowId=>{for(let i=0;i<100;i++){const result=await adminRequest('/api/poolspel/'+encodeURIComponent(rowId),'DELETE',{});if(result.deleted)return result;}throw Error('Raderingen behöver fortsätta. Tryck Ta bort igen.');},
     lineupBase,retimeShiftSchema,getPoolMaterial,savePoolMaterial,assertMatchReady,listPoolMatchPlan,saveMatchInfo,saveFullLineup:window.APP_CONFIG?.POOL_FLOW_ENABLED===true?saveFullLineup:undefined,listPoolMatchSummaries,readCalendarMatchReadiness,saveCalendarMatchSchedule,savePoolTeamMatchConfig,saveLineup,getCoachSelection,saveCoachSelection,saveShiftSchema,hasPoolShiftSwap,poolShiftSwap,markPoolMatchStarted,deleteShiftSchema,setShiftDone,savePlayerCoachMap:failWrite,subscribeTruppen:async()=>({unsubscribe(){}})};
 })();
