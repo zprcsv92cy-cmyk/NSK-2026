@@ -262,27 +262,56 @@ var ShiftLock = class {
       if (old.some((x) => x["Genomf\xF6rt"] === true) && (old.length !== shifts.length || shifts.some((x, i) => !same(byNo.get(i + 1), x))))
         return reply({ ok: false, error: "Matchen har redan genomf\xF6rda byten. Schemat f\xE5r inte \xE4ndras.", saved: old.length }, 409);
       const writeHeaders = { ...auth, "Content-Type": "application/json" };
-      let written = 0;
-      // The larger batch is opt-in. Keep the smaller batch when either
-      // scan already needed many pages; leave headroom for the final re-read.
-      const writeBatchSize = this.env.NSK_SHIFT_SAVE_BATCH_SIZE === '15' &&
-        page <= 4 && shiftReadPages <= 8 ? 15 : 5;
-      for (let i = 0; i < shifts.length; i++) {
-        const x = shifts[i], current = byNo.get(i + 1);
-        if (same(current, x)) continue;
-        const desired = { Poolspel: [poolId], Lagnummer: lagNo, Matchnummer: matchNo, Bytenummer: i + 1, Periodnummer: x.period_no, "Tid kvar": x.time_left, "Spelare p\xE5 plan": x.players };
-        if (!current) desired["Genomf\xF6rt"] = false;
-        const endpoint = current ? `${base}${TABLES.bytesschema}/${current.id}/?user_field_names=true` : `${base}${TABLES.bytesschema}/?user_field_names=true`;
-        const r = await fetch(endpoint, { method: current ? "PATCH" : "POST", headers: writeHeaders, body: JSON.stringify(desired) });
-        if (!r.ok) {
-          const d = await r.json().catch(() => ({}));
-          return reply({ ok: false, error: "Sparningen avbr\xF6ts utan att gamla byten raderades. Kontrollera felet f\xF6re nytt f\xF6rs\xF6k.", shift_no: i + 1, status: r.status, detail: d.detail || d.error || null }, 502);
+      if (this.env.NSK_SHIFT_BULK_WRITES === 'true') {
+        const creates = [], updates = [];
+        for (let i = 0; i < shifts.length; i++) {
+          const x = shifts[i], current = byNo.get(i + 1);
+          if (same(current, x)) continue;
+          const fields = { Poolspel: [poolId], Lagnummer: lagNo, Matchnummer: matchNo, Bytenummer: i + 1, Periodnummer: x.period_no, "Tid kvar": x.time_left, "Spelare på plan": x.players };
+          if (current) updates.push({id: current.id, ...fields});
+          else creates.push({...fields, Genomfört: false});
         }
-        written++;
-        if(written>=writeBatchSize&&i+1<shifts.length)return reply({ ok: true, cleanup_pending: true, progress: i + 1, expected: shifts.length });
+        // Keep the writes under the same per-match lock as check/uncheck.
+        // On an unclear reply, retry from persisted rows, never replay a POST.
+        const limit = 25, endpoint = `${base}${TABLES.bytesschema}/batch/?user_field_names=true`;
+        for (const [method, rows] of [["PATCH", updates], ["POST", creates]]) {
+          for (let offset = 0; offset < rows.length; offset += limit) {
+            const items = rows.slice(offset, offset + limit);
+            const response = await fetch(endpoint, {method, headers:writeHeaders, body:JSON.stringify({items})});
+            if (!response.ok) return reply({ok:false, error:"Sparningen kunde inte bekräftas. Tryck Spara igen för att läsa av befintliga byten och fortsätta.", status:response.status}, 502);
+            const result = await response.json().catch(() => null);
+            if (!Array.isArray(result?.items) || result.items.length !== items.length)
+              return reply({ok:false, error:"Sparningen kunde inte bekräftas. Tryck Spara igen för att läsa av befintliga byten och fortsätta."}, 502);
+          }
+        }
+      } else {
+        let written = 0;
+        // The larger batch is opt-in. Keep the smaller batch when either
+        // scan already needed many pages; leave headroom for the final re-read.
+        const writeBatchSize = this.env.NSK_SHIFT_SAVE_BATCH_SIZE === '15' &&
+          page <= 4 && shiftReadPages <= 8 ? 15 : 5;
+        for (let i = 0; i < shifts.length; i++) {
+          const x = shifts[i], current = byNo.get(i + 1);
+          if (same(current, x)) continue;
+          const desired = { Poolspel: [poolId], Lagnummer: lagNo, Matchnummer: matchNo, Bytenummer: i + 1, Periodnummer: x.period_no, "Tid kvar": x.time_left, "Spelare p\xE5 plan": x.players };
+          if (!current) desired["Genomf\xF6rt"] = false;
+          const endpoint = current ? `${base}${TABLES.bytesschema}/${current.id}/?user_field_names=true` : `${base}${TABLES.bytesschema}/?user_field_names=true`;
+          const r = await fetch(endpoint, { method: current ? "PATCH" : "POST", headers: writeHeaders, body: JSON.stringify(desired) });
+          if (!r.ok) {
+            const d = await r.json().catch(() => ({}));
+            return reply({ ok: false, error: "Sparningen avbr\xF6ts utan att gamla byten raderades. Kontrollera felet f\xF6re nytt f\xF6rs\xF6k.", shift_no: i + 1, status: r.status, detail: d.detail || d.error || null }, 502);
+          }
+          written++;
+          if(written>=writeBatchSize&&i+1<shifts.length)return reply({ ok: true, cleanup_pending: true, progress: i + 1, expected: shifts.length });
+        }
       }
       const saved = await getOld();
       if (saved.length !== shifts.length) return reply({ ok: false, error: "Antalet sparade byten st\xE4mmer inte", expected: shifts.length, actual: saved.length }, 502);
+      if (this.env.NSK_SHIFT_BULK_WRITES === 'true') {
+        const savedByNo = new Map(saved.map(row => [Number(row.Bytenummer), row]));
+        if (savedByNo.size !== shifts.length || shifts.some((shift, index) => !same(savedByNo.get(index + 1), shift)))
+          return reply({ok:false, error:"De sparade bytena stämmer inte med uppställningen. Läs om bytesschemat innan nytt försök."}, 502);
+      }
       return reply({ ok: true, count: saved.length, verified: true });
     } catch (e) {
       return reply({ ok: false, error: e?.message || "Databasfel" }, 502);
