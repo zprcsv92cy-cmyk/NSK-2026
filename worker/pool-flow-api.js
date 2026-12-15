@@ -1,3 +1,4 @@
+import {inspectSwap, planSwap, swapRevision} from './pool-shift-swap.mjs';
 import {lineupSnapshot} from '../concurrency-merge.mjs';
 // Additive boundary: retain existing authentication and write handlers for every delegated operation.
 export function withPoolFlow(original,{resolveTables,listTeams,verifyIdentity,authorize,fetcher=globalThis.fetch}){
@@ -7,7 +8,8 @@ export function withPoolFlow(original,{resolveTables,listTeams,verifyIdentity,au
  return async function(req,env,ctx){
   if(env.NSK_POOL_FLOW_ENABLED!=='true')return original(req,env,ctx);
   const url=new URL(req.url),path=url.pathname,write=!['GET','HEAD','OPTIONS'].includes(req.method);
-  const special=/^\/api\/poolspel\/(\d+)\/(match-info|lineup|material)$/.exec(path),remove=/^\/api\/poolspel\/(\d+)$/.exec(path)&&req.method==='DELETE';
+  const special=/^\/api\/poolspel\/(\d+)\/(match-info|lineup|material|shift-swap|match-start)$/.exec(path),remove=/^\/api\/poolspel\/(\d+)$/.exec(path)&&req.method==='DELETE';
+  const swap=special?.[2]==='shift-swap', start=special?.[2]==='match-start';
   const protectedWrite=write&&(/^\/api\/(poolspel|matchkonfiguration|laguppstallningar|bytesschema)(\/|$)/.test(path)||path==='/api/coach-selection');
   const poolRead=req.method==='GET'&&path==='/api/poolspel';
   const scopedRead=req.method==='GET'&&(['/api/matchkonfiguration','/api/bytesschema'].includes(path)&&url.searchParams.has('pool_id')||path==='/api/laguppstallningar'&&url.searchParams.has('match_config_id'));
@@ -17,6 +19,10 @@ export function withPoolFlow(original,{resolveTables,listTeams,verifyIdentity,au
   const origin=req.headers.get('Origin'),headers={'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin',...(origin===allowedOrigin?{'Access-Control-Allow-Origin':origin}:{})};
   const reply=(status,error,extra={})=>new Response(JSON.stringify({ok:status<400,...(error?{error}:{}),...extra}),{status,headers});
   if(origin&&origin!==allowedOrigin)return reply(403,'Origin not allowed');
+  // Public capability probe contains no pool state and avoids showing a dead control
+  // if Pages has been published but the API deployment has not reached all clients.
+  if(swap&&req.method==='GET')return reply(200,null,{feature:'pool-shift-swap-v1'});
+
   // Preflight contains no bearer token. Only the actual request may read or write data.
   if(req.method==='OPTIONS'&&special){
    const methods=special[2]==='material'?['GET','PUT']:['POST'];
@@ -66,7 +72,7 @@ export function withPoolFlow(original,{resolveTables,listTeams,verifyIdentity,au
    if(!pool&&!deletion)return reply(404,'Poolspelet saknas');
    const teamIds=pool?links(pool.Lag):[Number(deletion.team_row_id)];if(teamIds.length!==1)return reply(503,'Lagkopplingen kunde inte verifieras');
    const teams=(await listTeams(env)).filter(t=>Number(t.id)===teamIds[0]&&String(t['Säsong'])==='2026');if(teams.length!==1)return reply(503,'Laget kunde inte verifieras');
-   let feature=remove?'pool':special?.[2]==='material'?'lineup':special?'matches':path==='/api/coach-selection'?'lineup':path.startsWith('/api/laguppstallningar')?'lineup':['/api/bytesschema/save','/api/bytesschema/retime'].includes(path)?(path.endsWith('/retime')?'pool':'lineup'):path.startsWith('/api/bytesschema')?'shifts':path.endsWith('/aktiv')?(body.active?'pool_reopen':'pool_finish'):path.startsWith('/api/poolspel')?'pool':'matches';
+   let feature=swap?'lineup':start?'shifts':remove?'pool':special?.[2]==='material'?'lineup':special?'matches':path==='/api/coach-selection'?'lineup':path.startsWith('/api/laguppstallningar')?'lineup':['/api/bytesschema/save','/api/bytesschema/retime'].includes(path)?(path.endsWith('/retime')?'pool':'lineup'):path.startsWith('/api/bytesschema')?'shifts':path.endsWith('/aktiv')?(body.active?'pool_reopen':'pool_finish'):path.startsWith('/api/poolspel')?'pool':'matches';
    const access=special?.[2]==='material'&&req.method==='GET'?{allowed:actor.permissions?.includes('read')&&actor.memberships?.some(m=>m.team_id===teams[0].Namn),status:403}:authorize(actor,teams[0].Namn,feature);if(!access.allowed)return reply(access.status||403,access.reason||'Saknar behörighet');
    if(remove){
     // Mark deletion before reading children. Atomic predicates exclude all active writers.
@@ -95,12 +101,68 @@ export function withPoolFlow(original,{resolveTables,listTeams,verifyIdentity,au
     }
    }
    if(deletion)return reply(409,'Poolspelet håller på att tas bort.');
-   if(write){
-    const now=Date.now(),id=crypto.randomUUID();
+   const exclusive=swap&&body.mode==='save';
+   if(write&&(!swap||exclusive)){
+    const now=Date.now(),id=(exclusive?'shift-swap:':'')+crypto.randomUUID();
     await env.AUTH_DB.prepare('DELETE FROM pool_flow_operations WHERE lease_until<=?').bind(now).run();
-    const registered=await env.AUTH_DB.prepare('INSERT INTO pool_flow_operations(operation_id,pool_id,lease_until) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM pool_flow_deletions WHERE pool_id=?)').bind(id,poolId,now+300000,poolId).run();
-    if(!registered.meta?.changes)return reply(409,'Poolspelet håller på att tas bort.');
+    // A swap checks and writes all selected matches under one pool-wide lease.
+    // Other writes can coexist with each other, but not with a swap.
+    const gate=exclusive
+       ? ' AND NOT EXISTS(SELECT 1 FROM pool_flow_operations WHERE pool_id=? AND lease_until>?)'
+       : " AND NOT EXISTS(SELECT 1 FROM pool_flow_operations WHERE pool_id=? AND lease_until>? AND operation_id LIKE 'shift-swap:%')";
+    const registered=await env.AUTH_DB.prepare('INSERT INTO pool_flow_operations(operation_id,pool_id,lease_until) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM pool_flow_deletions WHERE pool_id=?)'+gate).bind(id,poolId,now+300000,poolId,poolId,now).run();
+    if(!registered.meta?.changes)return reply(409,'Poolspelet uppdateras just nu. Vänta och försök igen.');
     operationId=id;
+   }
+   if(swap||start){
+    if(req.method!=='POST'||!positive(body.lag_no)||body.lag_no>Number(pool['Antal lag']))return reply(400,'Ogiltigt lag eller metod');
+    if(closed(pool))return reply(409,'Poolspelet är avslutat.');
+    const lag=body.lag_no, owns=r=>links(r.Poolspel).length===1&&links(r.Poolspel)[0]===poolId&&Number(r.Lagnummer)===lag;
+    const callLock=async(match,action)=>{
+      const stub=env.SHIFT_LOCK?.get(env.SHIFT_LOCK.idFromName(poolId+':'+lag+':'+match));
+      if(!stub)throw Error('Matchlåset kunde inte kontrolleras.');
+      const r=await stub.fetch('https://shift-lock.internal/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})});
+      const result=await r.json();if(!r.ok||result.ok!==true||typeof result.started!=='boolean')throw Error('Matchlåset kunde inte kontrolleras.');
+      return result;
+    };
+    if(start){
+      if(!positive(body.match_no)||body.match_no>Number(pool['Antal matcher']))return reply(400,'Ogiltig match');
+      const list=(await rows('matchkonfiguration')).filter(r=>owns(r)&&Number(r.Matchnummer)===body.match_no);
+      if(list.length!==1)return reply(409,'Matchen kunde inte verifieras.');
+      await callLock(body.match_no,'markStarted');
+      return reply(200,null);
+    }
+    if(!['inspect','preview','save'].includes(body.mode))return reply(400,'Ogiltigt läge');
+    const pending=await env.AUTH_DB.prepare("SELECT 1 AS pending FROM pool_flow_saves WHERE pool_id=? AND status='pending' LIMIT 1").bind(poolId).first();
+    if(pending)return reply(409,'En laguppställning är inte färdigsparad.');
+    const [fresh,configs,shifts,imported]=await Promise.all([
+      row('poolspel',poolId),rows('matchkonfiguration'),rows('bytesschema'),
+      env.AUTH_DB.prepare('SELECT pool_id FROM pool_flow_calendar WHERE pool_id=?').bind(poolId).first()
+    ]);
+    if(!fresh||closed(fresh)||!links(fresh.Lag).includes(teamIds[0]))return reply(409,'Poolspelet har ändrats.');
+    const candidates=[...new Set(configs.filter(owns).map(r=>Number(r.Matchnummer)).filter(n=>[2,3,4].includes(n)))];
+    const states=await Promise.all(candidates.map(n=>callLock(n,'swapStatus')));
+    if(states.some(x=>x.retime))return reply(409,'Slutför ändringen av bytestiden först.');
+    const started=candidates.filter((_,i)=>states[i].started);
+    const inspection=inspectSwap({pool:fresh,configs,shifts,lag,started,manual:!imported});
+    const revision=await swapRevision(inspection);
+    if(body.mode==='inspect')return reply(200,null,{revision,players:inspection.players,
+      matches:inspection.state.filter(x=>[2,3,4].includes(x.no)).map(({no,lock})=>({no,lock}))});
+    if(revision!==body.revision)return reply(409,'Bytesschemat har ändrats. Öppna Byt plats igen.');
+    const plan=planSwap(inspection,body.players,body.matches);
+    if(body.mode==='preview')return reply(200,null,{equal:plan.equal,seconds:plan.seconds,changes:plan.patches.length,compensation:plan.compensation});
+    if(!plan.equal||!plan.patches.length||plan.patches.length>200)return reply(409,'Bytet kan inte sparas med lika total speltid.');
+    // Read wall time again before updating. Do not write after a selected match's start.
+    const latest=inspectSwap({pool:fresh,configs,shifts,lag,started,manual:!imported});
+    if(latest.state.some(x=>body.matches.includes(x.no)&&x.lock))return reply(409,'En vald match är låst. Inget har ändrats.');
+    const result=await fetcher(base+tables.bytesschema+'/batch/?user_field_names=true',{
+      method:'PATCH',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({items:plan.patches})
+    });
+    const data=await result.json().catch(()=>null);
+    if(!result.ok||!Array.isArray(data?.items)||data.items.length!==plan.patches.length||
+       plan.patches.some(p=>{const actual=links(data.items.find(x=>Number(x.id)===p.id)?.['Spelare på plan']);return actual.length!==p['Spelare på plan'].length||!p['Spelare på plan'].every(id=>actual.includes(id));}))
+      return reply(502,'Sparningen kunde inte bekräftas. Läs om bytesschemat före nytt försök.');
+    return reply(200,null,{count:plan.patches.length});
    }
 
    if(path==='/api/poolspel/'+poolId&&req.method==='PATCH'){
@@ -220,7 +282,7 @@ export function withPoolFlow(original,{resolveTables,listTeams,verifyIdentity,au
     const result=await stub.fetch('https://shift-lock.internal/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,action:'save'})});return new Response(result.body,{status:result.status,headers});
    }
    const response=await original(req,env,ctx);if(response.ok&&body.schedule_only===true)await env.AUTH_DB.prepare('INSERT OR IGNORE INTO pool_flow_calendar(pool_id) VALUES(?)').bind(poolId).run();return response;
-  }catch(error){return reply(503,error.message||'Poolspelsflödet kunde inte kontrolleras');}
+  }catch(error){return reply(error.status===409?409:503,error.message||'Poolspelsflödet kunde inte kontrolleras');}
   finally{if(operationId)await env.AUTH_DB.prepare('DELETE FROM pool_flow_operations WHERE operation_id=?').bind(operationId).run().catch(()=>{});}
  };
 }

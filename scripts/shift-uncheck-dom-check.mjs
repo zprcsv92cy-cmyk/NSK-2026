@@ -105,7 +105,7 @@ test('shift checks and undo wait for confirmation, recover from network loss and
  assert.equal(data[5]['Tid kvar'],'10:00');assert.equal(data[6]['Tid kvar'],'06:00');assert(data.every(r=>!r.Genomfört));
  p=await page();failNextPatch=true;p.$('repairOutdatedShifts').click();await p.until(()=>p.$('appError').textContent.includes('Omräkningen är inte klar'));assert.equal(p.$('repairOutdatedShifts').disabled,false);assert.match(p.$('repairOutdatedShifts').textContent,/Slutför omräkning/);
  p.$('repairOutdatedShifts').click();await p.until(()=>!p.$('repairOutdatedShifts'));
- assert.equal(data.length,15);assert.equal(state.size,0);assert(data.every((r,i)=>r['Tid kvar']===String(15-i).padStart(2,'0')+':00'));assert(data.every(r=>!r.Genomfört));
+ assert.equal(data.length,15);assert.deepEqual([...state.keys()],['matchStarted']);assert(data.every((r,i)=>r['Tid kvar']===String(15-i).padStart(2,'0')+':00'));assert(data.every(r=>!r.Genomfört));
  assert.match(p.$('shiftMsg').textContent,/är uppdaterade/);
  p.w.close();p=await page();assert.equal(p.$('repairOutdatedShifts'),null);
  // A single wrong middle timestamp must be detected despite correct count/start.

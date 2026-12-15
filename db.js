@@ -351,7 +351,8 @@ window.DB = (() => {
     const personalRosterWrite = window.APP_CONFIG?.REQUIRE_PERSONAL_ROSTER_WRITES === true &&
       (/^\/api\/(?:spelare|tranare)(?:\/\d+)?$/.test(path) || /^\/api\/lagpersonal(?:\/coach)?\?team_id=\d+$/.test(path)) &&
       ['POST','PATCH','DELETE'].includes(method);
-    const personalWrite = personalPoolWrite || personalMatchWrite || personalRosterWrite;
+    const shiftPlanning = /^\/api\/poolspel\/\d+\/(?:shift-swap|match-start)$/.test(path) && method==='POST';
+    const personalWrite = personalPoolWrite || personalMatchWrite || personalRosterWrite || shiftPlanning;
     // Legacy player/coach writes target Team 18; fail closed if a different team is active.
     if (personalRosterWrite && /^\/api\/(?:spelare|tranare)(?:\/\d+)?$/.test(path) &&
         window.Auth?.activeTeam?.() !== 'NSK Team 18')
@@ -479,6 +480,22 @@ window.DB = (() => {
       throw new Error('Uppdateringen tog för många omgångar. Kontrollera sparade byten innan nytt försök.');
     });
   }
+  let shiftSwapCapability;
+  async function hasPoolShiftSwap(){
+    if(!shiftSwapCapability)shiftSwapCapability=fetch(API+'/api/poolspel/1/shift-swap',{cache:'no-store'})
+      .then(async r=>r.ok&&(await r.json()).feature==='pool-shift-swap-v1').catch(()=>false)
+      .then(ok=>{if(!ok)shiftSwapCapability=null;return ok;});
+    return shiftSwapCapability;
+  }
+  function poolShiftSwap(poolId,lagNo,payload){
+    if (!/^[1-9]\d*$/.test(String(poolId))) throw Error('Välj först ett poolspel.');
+    const run=()=>adminRequest('/api/poolspel/'+poolId+'/shift-swap','POST',{lag_no:Number(lagNo),...payload},{timeoutMs:20000});
+    return payload.mode==='save'?serialWrite(run):run();
+  }
+  async function markPoolMatchStarted(poolId,lagNo,matchNo){
+    return serialWrite(()=>adminRequest('/api/poolspel/'+Number(poolId)+'/match-start','POST',
+      {lag_no:Number(lagNo),match_no:Number(matchNo)},{timeoutMs:12000}));
+  }
   async function retimeShiftSchema(poolId,lagNo,matchNo){
     for(let attempt=0;attempt<100;attempt++){
       const result=await adminRequest('/api/bytesschema/retime','POST',{pool_id:Number(poolId),lag_no:Number(lagNo),match_no:Number(matchNo)});
@@ -519,5 +536,5 @@ window.DB = (() => {
   }
   return {withReadSnapshot,invalidateReads,getMatchViewSnapshot,listPlayers,listCoaches,listStaff,listPools,getPool,listPoolTeamMatchConfigs,getPoolTeamMatchConfig,getPlayersOnField,getLineup,listUsedPlayersInPool,listShiftSchema,listGoalieStats,listPlayerMatchStats,listPoolSelectionStats,listPlayerCoachMap,
     addPlayer,updatePlayer,deletePlayer:rowId=>serialWrite(()=>adminRequest(`/api/spelare/${encodeURIComponent(rowId)}`,'DELETE',{})),addCoach,updateCoach,deleteCoach:rowId=>serialWrite(()=>adminRequest(`/api/tranare/${encodeURIComponent(rowId)}`,'DELETE',{})),addEquipmentCoach,addStaff:(role,name)=>writeStaff('POST',role,null,name),updateStaff:(role,rowId,name)=>writeStaff('PATCH',role,rowId,name),deleteStaff:(role,rowId)=>writeStaff('DELETE',role,rowId,''),updatePoolTeams,addPool,updatePool,updatePoolActive,deletePool:async rowId=>{for(let i=0;i<100;i++){const result=await adminRequest('/api/poolspel/'+encodeURIComponent(rowId),'DELETE',{});if(result.deleted)return result;}throw Error('Raderingen behöver fortsätta. Tryck Ta bort igen.');},
-    lineupBase,retimeShiftSchema,getPoolMaterial,savePoolMaterial,assertMatchReady,listPoolMatchPlan,saveMatchInfo,saveFullLineup:window.APP_CONFIG?.POOL_FLOW_ENABLED===true?saveFullLineup:undefined,listPoolMatchSummaries,readCalendarMatchReadiness,saveCalendarMatchSchedule,savePoolTeamMatchConfig,saveLineup,getCoachSelection,saveCoachSelection,saveShiftSchema,deleteShiftSchema,setShiftDone,savePlayerCoachMap:failWrite,subscribeTruppen:async()=>({unsubscribe(){}})};
+    lineupBase,retimeShiftSchema,getPoolMaterial,savePoolMaterial,assertMatchReady,listPoolMatchPlan,saveMatchInfo,saveFullLineup:window.APP_CONFIG?.POOL_FLOW_ENABLED===true?saveFullLineup:undefined,listPoolMatchSummaries,readCalendarMatchReadiness,saveCalendarMatchSchedule,savePoolTeamMatchConfig,saveLineup,getCoachSelection,saveCoachSelection,saveShiftSchema,hasPoolShiftSwap,poolShiftSwap,markPoolMatchStarted,deleteShiftSchema,setShiftDone,savePlayerCoachMap:failWrite,subscribeTruppen:async()=>({unsubscribe(){}})};
 })();
