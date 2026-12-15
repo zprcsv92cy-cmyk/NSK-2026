@@ -2158,28 +2158,57 @@ window.NSK2App = (() => {
           const remainingMatches=plan.filter(r=>Number(r.lag_no)===Number(lagNo)&&Number(r.match_no)>1);
           return {pool,remainingMatches,firstBatch:await prepare(remainingMatches.slice(0,batchSize))};
         });
-        // Keep writes ordered and later batches fresh; the read scope is always
-        // closed before validation or any lineup/coach/shift write.
+        const inherited=[],incomplete=[];
+        const firstPlayers=selectedPlayers.map(Number);
+        const copyConfigFor=(n,target)=>({
+          pool_id:Number(poolId),lag_no:Number(lagNo),match_no:n,
+          start_time:target?.start_time||null,opponent:target?.opponent||'',plan:target?.plan||'Plan 1',
+          player_count:playerCount,goalie_player_id:Number(goalie),players_on_field:[Number(goalie),...firstPlayers]
+        });
+        // Keep writes ordered and later batches fresh; close the read scope
+        // before any lineup/coach/shift write. A failed later match must not
+        // prevent the others from inheriting their lineup.
         for(let offset=0;offset<remainingMatches.length;offset+=batchSize){
           const prepared=offset===0?firstBatch:await read(()=>prepare(remainingMatches.slice(offset,offset+batchSize)));
           for(const {n,target,shifts,existing,skip} of prepared){
-          // Completed shifts must never be overwritten by lineup inheritance.
-          if(skip)continue;
-          if(existing.some(x=>x.person_type==='player')||target?.goalie_player_id){
-            const targetPlayers=existing.filter(x=>x.person_type==='player').sort((a,b)=>a.sort_order-b.sort_order).map(x=>String(x.person_id));
-            if(!shifts.length&&String(target?.goalie_player_id)===String(goalie)&&JSON.stringify(targetPlayers)===JSON.stringify(selectedPlayers)){
-              message('lineupMsg','Slutför bytesschemat för Match '+n+'…');
+            if(skip)continue;
+            try{
+              const copyConfig=copyConfigFor(n,target);
+              const pending=pool?.pending_matches?.some(r=>Number(r.lag_no)===Number(lagNo)&&Number(r.match_no)===n);
+              if(existing.some(x=>x.person_type==='player')||target?.goalie_player_id){
+                const targetPlayers=existing.filter(x=>x.person_type==='player').sort((a,b)=>a.sort_order-b.sort_order).map(x=>String(x.person_id));
+                const samePlayers=String(target?.goalie_player_id)===String(goalie)&&Number(target?.player_count)===playerCount&&JSON.stringify(targetPlayers)===JSON.stringify(selectedPlayers);
+                if(pending){
+                  // The saved snapshot is the authority for previously chosen
+                  // coaches, times and lineup. Never replace different players
+                  // or rewrite any saved shift arrangement during recovery.
+                  if(!samePlayers||!DB.saveFullLineup||!DB.lineupBase)throw Error('En egen uppställning behöver kontrolleras.');
+                  const savedCoaches=existing.filter(x=>x.person_type==='coach').sort((a,b)=>a.sort_order-b.sort_order).map(x=>Number(x.person_id));
+                  const conflict=await validateUniquePlayersPerMatch(poolId,lagNo,String(n),goalie,selectedPlayers);if(conflict)throw Error(conflict);
+                  await DB.saveFullLineup(copyConfig,firstPlayers,savedCoaches,await DB.lineupBase(target,existing));
+                }
+                if(!shifts.length&&samePlayers){
+                  message('lineupMsg','Slutför bytesschemat för Match '+n+'…');
+                  await regenerateShiftSchemaFor(poolId,lagNo,String(n),shifts,pool);
+                  inherited.push(n);
+                }
+                continue;
+              }
+              const conflict=await validateUniquePlayersPerMatch(poolId,lagNo,String(n),goalie,selectedPlayers);if(conflict)throw Error(conflict);
+              message('lineupMsg','Sparar samma uppställning i Match '+n+'…');
+              if(DB.saveFullLineup)await DB.saveFullLineup(copyConfig,firstPlayers,coachIds.map(Number),DB.lineupBase?await DB.lineupBase(target,existing):undefined);
+              else{const copied=await DB.savePoolTeamMatchConfig(copyConfig);await DB.saveLineup(copied.id,firstPlayers,coachIds.map(Number));}
+              await DB.saveCoachSelection(poolId,lagNo,String(n),coachIds.map(Number));
               await regenerateShiftSchemaFor(poolId,lagNo,String(n),shifts,pool);
-            }
-            continue;
+              inherited.push(n);
+            }catch(error){incomplete.push({n,reason:error?.message||String(error)});}
           }
-          const conflict=await validateUniquePlayersPerMatch(poolId,lagNo,String(n),goalie,selectedPlayers);if(conflict)throw Error('Match '+n+': '+conflict);
-          message('lineupMsg','Sparar samma uppställning i Match '+n+'…');
-          const copyConfig={pool_id:Number(poolId),lag_no:Number(lagNo),match_no:n,start_time:target?.start_time||null,opponent:target?.opponent||'',plan:target?.plan||'Plan 1',player_count:playerCount,goalie_player_id:Number(goalie),players_on_field:[goalie,...selectedPlayers].map(Number)};
-          if(DB.saveFullLineup)await DB.saveFullLineup(copyConfig,selectedPlayers.map(Number),coachIds.map(Number),DB.lineupBase?await DB.lineupBase(target,existing):undefined);else{const copied=await DB.savePoolTeamMatchConfig(copyConfig);await DB.saveLineup(copied.id,selectedPlayers.map(Number),coachIds.map(Number));}
-          await DB.saveCoachSelection(poolId,lagNo,String(n),coachIds.map(Number));
-          await regenerateShiftSchemaFor(poolId,lagNo,String(n),shifts,pool);
-          }
+        }
+        if(incomplete.length){
+          lineupSaveFailed=true;
+          message('lineupMsg','Laguppställning sparad för Match 1'+(inherited.length?' och överförd till Match '+inherited.join(', '):'')+'.');
+          message('appError',incomplete.map(({n,reason})=>'Match '+n+': '+reason).join(' ')+' Kontrollera de matcherna eller tryck Spara Match 1 igen för att slutföra.');
+          return;
         }
       }
       message("appError", "");

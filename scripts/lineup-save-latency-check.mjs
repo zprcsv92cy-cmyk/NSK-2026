@@ -17,15 +17,16 @@ const links=(...ids)=>ids.map(id=>({id}));
 const pool={id:10,Lag:links(11),Namn:'Test',Plats:'NSK Arena',Aktiv:true,'Antal lag':1,'Antal matcher':3,'Spelare på plan':2,Perioder:1,Periodtid:2,Bytestid:60};
 const trainingTeam={id:11,Namn:'NSK Team 18','Säsong':'2026'};
 
-async function run(app,match,swapped=false,bulkMode=null,adapterOverride=null){
+async function run(app,match,swapped=false,bulkMode=null,adapterOverride=null,inheritance=null){
  const shiftCount=bulkMode===null?2:15;
- const gamePool={...pool,Periodtid:shiftCount,'Antal matcher':4};
+ const gamePool={...pool,Periodtid:shiftCount,'Antal matcher':4,nsk_pending_matches:inheritance&&inheritance!=='empty'?[{lag_no:1,match_no:2}]:[]};
  const dom=new JSDOM(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''),{url:'https://synthetic.example/laguppstallning/',runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window,$=id=>w.document.getElementById(id);
  const startingPlayers=swapped?[2,3,4,5]:[2,3];
- const populated=n=>n!==3||match===3;
- const configs=new Map([1,2,3,4].map(n=>[n,{id:100+n,Poolspel:links(10),Lagnummer:1,Matchnummer:n,Starttid:'10:0'+n,Motståndare:'Opponent '+n,Plan:'Plan 1',...(populated(n)?{'Antal spelare':startingPlayers.length,Målvakt:links(1),'Spelare på plan':links(1,...startingPlayers)}:{})}]));
- const entries=new Map([1,2,3,4].map(n=>[n,populated(n)?startingPlayers.map((person,i)=>({id:1000+100*n+i,Poolspel:links(10),Matchkonfiguration:links(100+n),Persontyp:'Spelare','Person-ID':person,Sorteringsordning:i+1})):[]]));
+ const populated=n=>inheritance?n===1||(inheritance!=='empty'&&n===2):n!==3||match===3;
+ const playersFor=n=>inheritance==='matching'&&n===2?[4,3]:startingPlayers;
+ const configs=new Map([1,2,3,4].map(n=>[n,{id:100+n,Poolspel:links(10),Lagnummer:1,Matchnummer:n,Starttid:'10:0'+n,Motståndare:'Opponent '+n,Plan:'Plan 1',...(populated(n)?{'Antal spelare':startingPlayers.length,Målvakt:links(1),'Spelare på plan':links(1,...playersFor(n))}:{})}]));
+ const entries=new Map([1,2,3,4].map(n=>[n,populated(n)?playersFor(n).map((person,i)=>({id:1000+100*n+i,Poolspel:links(10),Matchkonfiguration:links(100+n),Persontyp:'Spelare','Person-ID':person,Sorteringsordning:i+1})):[]]));
  const savedSwap=[[2,4],[3,5]];
  const shifts=new Map(swapped?[[match,savedSwap.map((ids,i)=>({id:2200+i,Poolspel:links(10),Lagnummer:1,
    Matchnummer:match,Bytenummer:i+1,Periodnummer:1,'Tid kvar':['02:00','01:00'][i],
@@ -90,6 +91,7 @@ async function run(app,match,swapped=false,bulkMode=null,adapterOverride=null){
     const body=JSON.parse(options.body),n=Number(body.config?.match_no||body.match_no);
     if(path==='/api/poolspel/10/lineup'){
      const config=configs.get(n);
+     if(inheritance==='blocks'&&n===2)return Response.json({ok:false,error:'Synthetic conflict'},{status:409});
      assert.deepEqual(body.base,lineupSnapshot(config,entries.get(n)),'Save must use the current compare-and-swap base');
      const c=body.config;
      Object.assign(config,{Starttid:c.start_time,Motståndare:c.opponent,Plan:c.plan,'Antal spelare':c.player_count,Målvakt:links(c.goalie_player_id),'Spelare på plan':links(...c.players_on_field)});
@@ -168,7 +170,8 @@ async function run(app,match,swapped=false,bulkMode=null,adapterOverride=null){
   }
   const elapsed=Math.round(performance.now()-start);
   measured=false;
-  assert.equal($('appError').textContent,'');
+  if(inheritance==='blocks')assert.match($('appError').textContent,/Match 2:.*kontrolleras/);
+  else assert.equal($('appError').textContent,'');
   assert.match($('lineupMsg').textContent,new RegExp('Laguppställning sparad för Match '+match));
   if(swapped){
    assert.equal(configs.get(match).Starttid,'10:17','the edited time persists');
@@ -179,7 +182,17 @@ async function run(app,match,swapped=false,bulkMode=null,adapterOverride=null){
   }
   assert.equal(entries.get(match)[0]['Person-ID'],4);
   assert.equal(shifts.get(match).length,shiftCount);
-  if(match===1){
+  if(inheritance){
+   const later=inheritance==='blocks'?[3,4]:[2,3,4];
+   assert.deepEqual(writes,[['lineup',1],['shifts',1],...later.flatMap(n=>[['lineup',n],...(inheritance==='matching'&&n===2?[]:[['coaches',n]]),['shifts',n]])]);
+   for(const n of later){
+    assert.deepEqual(entries.get(n).map(r=>r['Person-ID']),[4,3]);
+    assert.equal(configs.get(n).Starttid,'10:0'+n);
+    assert.equal(configs.get(n).Motståndare,'Opponent '+n);
+    assert.equal(shifts.get(n).length,shiftCount);
+   }
+   if(inheritance==='blocks')assert.deepEqual(entries.get(2),untouched,'an independently edited pending match cannot be overwritten');
+  }else if(match===1){
    assert.deepEqual(writes,[['lineup',1],['shifts',1],['lineup',3],['coaches',3],['shifts',3]]);
    assert.deepEqual(entries.get(2),untouched,'independent Match 2 remains unchanged');
    assert.equal(entries.get(3)[0]['Person-ID'],4,'untouched Match 3 inherits Match 1');
@@ -197,6 +210,9 @@ if(process.env.NSK_TEST_BULK_SAVE==='1'){
   assert.deepEqual(observations[0].databaseWrites,bulk?[['POST',15],['POST',15]]:Array(30).fill(['POST',1]));
   console.log(JSON.stringify({bulk,match:1,milliseconds:observations.map(r=>r.ms),databaseWrites:observations[0].databaseWrites}));
  }
+}else if(process.env.NSK_TEST_POOL_INHERITANCE==='1'){
+ for(const scenario of ['empty','matching','blocks'])await run(read('app.js'),1,false,true,null,scenario);
+ console.log('Matches 2, 3 and 4 inherit automatically; matching interrupted saves resume, and distinct pending lineups remain unchanged.');
 }else if(process.env.NSK_TEST_LATER_MATCH_SAVE==='1'){
  const baseline=process.argv[2]&&process.argv[3]?[['before',readFileSync(process.argv[2],'utf8'),readFileSync(process.argv[3],'utf8')]]:[];
  for(const [version,app,adapter] of [...baseline,['current',read('app.js'),null]]){

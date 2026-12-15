@@ -268,7 +268,15 @@ export function withPoolFlow(original,{resolveTables,listTeams,verifyIdentity,au
     }
    }
    if(path.startsWith('/api/bytesschema')){
-    const pending=await env.AUTH_DB.prepare("SELECT 1 AS pending FROM pool_flow_saves WHERE pool_id=? AND status='pending' LIMIT 1").bind(poolId).first();if(pending)return reply(409,'En laguppställning är inte färdigsparad. Spara den igen innan matchen fortsätter.');
+    // Creating one match's schedule must not be blocked by an unfinished
+    // lineup in a different match. Cross-match swaps and in-game writes
+    // retain the existing pool-wide safety gate.
+    const saveSchedule=path==='/api/bytesschema/save';
+    if(saveSchedule&&(!positive(body.lag_no)||!positive(body.match_no)))return reply(400,'Ogiltigt bytesschema');
+    const pending=saveSchedule
+      ? await env.AUTH_DB.prepare("SELECT 1 AS pending FROM pool_flow_saves WHERE pool_id=? AND lag_no=? AND match_no=? AND status='pending' LIMIT 1").bind(poolId,body.lag_no,body.match_no).first()
+      : await env.AUTH_DB.prepare("SELECT 1 AS pending FROM pool_flow_saves WHERE pool_id=? AND status='pending' LIMIT 1").bind(poolId).first();
+    if(pending)return reply(409,saveSchedule?'Laguppställningen för den här matchen är inte färdigsparad. Spara den igen först.':'En laguppställning är inte färdigsparad. Spara den igen innan matchen fortsätter.');
    }
    if(path==='/api/bytesschema/retime'){
     if(req.method!=='POST'||!positive(body.lag_no)||!positive(body.match_no))return reply(400,'Ogiltig match');

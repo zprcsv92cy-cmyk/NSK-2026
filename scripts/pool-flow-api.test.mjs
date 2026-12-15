@@ -195,3 +195,18 @@ test('match starts and pool writes cannot slip into a multi-match swap',async t=
  assert.equal((await x.call({...body,revision:reloaded.revision})).status,409);
  assert.equal(x.batches.length,1);
 });
+
+test('unfinished match 4 does not block generating match 1–3, but match 4 and whole-pool operations stay guarded',async t=>{
+ const x=await setup(t);
+ x.data.poolspel[0]['Antal matcher']=4;
+ const calls=[];
+ x.env.SHIFT_LOCK.get=key=>({fetch:async(_url,init)=>{calls.push([key,JSON.parse(init.body).action]);return Response.json({ok:true});}});
+ await x.f.db.prepare("INSERT INTO pool_flow_saves(pool_id,lag_no,match_no,status) VALUES(10,1,4,'pending')").run();
+ for(const match_no of [1,2,3])assert.equal((await x.request('/api/bytesschema/save','POST',{pool_id:10,lag_no:1,match_no,shifts:[]})).status,200);
+ const blocked=await x.request('/api/bytesschema/save','POST',{pool_id:10,lag_no:1,match_no:4,shifts:[]});
+ assert.equal(blocked.status,409);
+ assert.match((await blocked.json()).error,/den här matchen/);
+ assert.equal((await x.request('/api/poolspel/10/shift-swap','POST',{mode:'inspect',lag_no:1})).status,409);
+ assert.equal((await x.request('/api/bytesschema/retime','POST',{pool_id:10,lag_no:1,match_no:1})).status,409);
+ assert.deepEqual(calls,[[ '10:1:1','save'],['10:1:2','save'],['10:1:3','save']]);
+});
