@@ -78,3 +78,94 @@ test('lineup preflight bypasses pool data and unrelated calendar state even on t
   assert.deepEqual(requests.sort(),(unsupported?['match-view-snapshot','lag','matchkonfiguration','bytesschema']:['match-view-snapshot']).sort());
  }
 });
+
+test('later save reads a fresh scoped source and keeps the original compare-and-swap base',async()=>{
+ const x=fixture();
+ const fresh={pool:{period_time:15},sourceRow:{id:101},lineup:[{person_type:'player',person_id:2}],shifts:[]};
+ const steps=[];
+ x.context.DB.getSavedLineupShiftSource=async (...args)=>{
+  assert.deepEqual(args.slice(0,3),['10','1','3']);
+  assert.equal(x.writes.length,1,'post-save read is not prefetched');
+  steps.push('fresh');return fresh;
+ };
+ x.context.regenerateShiftSchemaFor=async (...args)=>{
+  steps.push('build');assert.equal(args[3],fresh.shifts);assert.equal(args[5].source,fresh);
+ };
+ await x.context.save(false,x.draft);
+ assert.deepEqual(steps,['fresh','build']);
+ assert.equal(x.writes[0][3],x.base);
+});
+
+test('if a shift finishes during the lineup save, later regeneration does not overwrite the schedule',async()=>{
+ const x=fixture();
+ x.context.DB.getSavedLineupShiftSource=async()=>({shifts:[{id:7,done:true}]});
+ let rebuilds=0;x.context.regenerateShiftSchemaFor=async()=>{rebuilds++;};
+ await x.context.save(false,x.draft);
+ assert.equal(x.writes.length,1);
+ assert.equal(rebuilds,0);
+ assert.match(x.messages.appError,/Bytesschemat ändrades inte/);
+});
+
+test('fresh source skips calendar state, scopes lineup to the saved match, and rejects a session change',async()=>{
+ for(const mode of ['scoped','legacy','finished','switched','missing']){
+  const calls=[];let session='signed-in';
+  const pool={id:10,Lag:[{id:11}],Periodtid:15,'Antal lag':1,'Antal matcher':4};
+  const config={id:103,Poolspel:[{id:10}],Lagnummer:1,Matchnummer:3};
+  const shift={id:50,Poolspel:[{id:10}],Lagnummer:1,Matchnummer:3,Bytenummer:1,Periodnummer:1,Genomfört:true};
+  const row={id:500,Matchkonfiguration:[{id:103}],Poolspel:[{id:10}],Persontyp:'Spelare','Person-ID':2,Sorteringsordning:1};
+  const window={Auth:{getToken:()=>session},APP_CONFIG:{API_URL:'https://test',REQUIRE_SCOPED_COLLECTION_READS:true,POOL_REMOVAL_STATE_ENABLED:true}};
+  const fetch=async (input,options={})=>{
+   const url=new URL(input),table=url.pathname.split('/').pop();calls.push(table);
+   assert.equal(new Headers(options.headers).get('authorization'),'Bearer signed-in');
+   if(table==='match-view-snapshot'){
+    assert.equal(url.searchParams.has('pool_state'),false);
+    assert.deepEqual([...url.searchParams],[['pool_id','10'],['lag_no','1'],['match_no','3']]);
+    return mode==='legacy'?Response.json({}, {status:404}):Response.json({ok:true,pool,teamId:11,configs:mode==='missing'?[]:[config],shifts:mode==='finished'?[shift]:[]});
+   }
+   if(table==='laguppstallningar'){
+    assert.equal(url.searchParams.get('team_id'),'11');
+    assert.equal(url.searchParams.get('match_config_id'),'103');
+    if(mode==='switched')session='different';
+    return Response.json({ok:true,results:[row]});
+   }
+   assert.equal(mode,'legacy','no general-purpose reads on the supported route');
+   if(table==='training')return Response.json({ok:true,states:[]});
+   const results={lag:[{id:11,Namn:'NSK Team 18','Säsong':'2026'}],poolspel:[pool],matchkonfiguration:[config],bytesschema:[]};
+   assert.ok(results[table]);return Response.json({ok:true,results:results[table]});
+  };
+  vm.runInNewContext(db,{window,fetch,URL,URLSearchParams,Headers});
+  const read=window.DB.getSavedLineupShiftSource(10,1,3);
+  if(mode==='switched'||mode==='missing'){
+   await assert.rejects(read,/ändrades|kunde inte läsas/);continue;
+  }
+  const source=await read;
+  assert.equal(source.sourceRow.id,103);
+  assert.equal(source.pool.period_time,15);
+  if(mode==='finished'){assert.equal(source.shifts[0].done,true);assert.deepEqual(calls,['match-view-snapshot']);}
+  else {assert.equal(source.lineup[0].person_id,2);if(mode==='scoped')assert.deepEqual(calls,['match-view-snapshot','laguppstallningar']);}
+ }
+});
+
+test('fresh scoped post-save reads run concurrently and only use the row in the verified match',async()=>{
+ const calls=[];let releaseSnapshot;
+ const snapshotWait=new Promise(resolve=>{releaseSnapshot=resolve;});
+ const window={Auth:{getToken:()=> 'signed-in'},APP_CONFIG:{API_URL:'https://test',REQUIRE_SCOPED_COLLECTION_READS:true}};
+ const fetch=async input=>{
+  const url=new URL(input),table=url.pathname.split('/').pop();
+  if(table==='match-view-snapshot'){
+   calls.push('snapshot');await snapshotWait;
+   return Response.json({ok:true,pool:{id:10,Lag:[{id:11}],Periodtid:15},teamId:11,configs:[{id:104,Poolspel:[{id:10}],Lagnummer:1,Matchnummer:3}],shifts:[]});
+  }
+  assert.equal(table,'laguppstallningar');
+  const id=Number(url.searchParams.get('match_config_id'));calls.push(id);
+  assert.equal(url.searchParams.get('team_id'),'11');
+  return Response.json({ok:true,results:[{id:500,Matchkonfiguration:[{id}],Poolspel:[{id:10}],Persontyp:'Spelare','Person-ID':id,Sorteringsordning:1}]});
+ };
+ vm.runInNewContext(db,{window,fetch,URL,URLSearchParams});
+ const read=window.DB.getSavedLineupShiftSource(10,1,3,{configId:103,team:11});
+ assert.deepEqual(calls,['snapshot',103],'the lineup read starts before the snapshot returns');
+ releaseSnapshot();
+ const source=await read;
+ assert.deepEqual(calls,['snapshot',103,104]);
+ assert.equal(source.lineup[0].person_id,104,'a stale row cannot be used to rebuild a new row’s schedule');
+});

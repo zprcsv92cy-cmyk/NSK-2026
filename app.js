@@ -1966,8 +1966,8 @@ window.NSK2App = (() => {
     return shifts;
   }
 
-  async function regenerateShiftSchemaFor(poolId, lagNo, matchNo, knownShifts, knownPool, { preserveExisting = false } = {}) {
-    if (!knownPool && typeof DB?.getPool !== "function") return [];
+  async function regenerateShiftSchemaFor(poolId, lagNo, matchNo, knownShifts, knownPool, { preserveExisting = false, source = null } = {}) {
+    if (!source && !knownPool && typeof DB?.getPool !== "function") return [];
     const readSource=async()=>{
       const [pool,row]=await Promise.all([
         knownPool ? Promise.resolve(knownPool).then(pool=>pool??DB.getPool(poolId)) : DB.getPool(poolId),
@@ -1982,7 +1982,7 @@ window.NSK2App = (() => {
     };
     // These are fresh post-save reads. Share the team lookup only while
     // reading this source; close the snapshot before any schedule write.
-    const {pool,sourceRow,lineup}=await (DB.withReadSnapshot?DB.withReadSnapshot(readSource):readSource());
+    const {pool,sourceRow,lineup}=source??await (DB.withReadSnapshot?DB.withReadSnapshot(readSource):readSource());
     if(!sourceRow?.id)return [];
 
     // En spelare får bara förekomma en gång i ett byte.
@@ -2087,7 +2087,9 @@ window.NSK2App = (() => {
       // Reuse the fresh, authorized match snapshot; never reuse an editor's
       // stale base as validation input. The Worker still compares the original
       // edit base before writing, independently of these display/preflight reads.
-      const latest=DB.getMatchViewSnapshot ? await DB.getMatchViewSnapshot(poolId,lagNo,matchNo,{includePool:false}) : null;
+      const fastLater=String(matchNo)!=='1'&&!emptyDraft&&DB.saveFullLineup&&DB.getSavedLineupShiftSource;
+      const latest=DB.getMatchViewSnapshot ? await DB.getMatchViewSnapshot(poolId,lagNo,matchNo,
+        fastLater?{includePoolState:false}:{includePool:false}) : null;
       const [poolConflict, played] = await Promise.all([
         validateUniquePlayersPerMatch(poolId, lagNo, matchNo, goalie, selectedPlayers, latest?.configs),
         latest ? latest.shifts : DB.listShiftSchema ? DB.listShiftSchema(poolId,lagNo,matchNo) : Promise.resolve([])
@@ -2108,8 +2110,8 @@ window.NSK2App = (() => {
         player_count: emptyDraft ? null : playerCount, goalie_player_id: emptyDraft ? null : Number(goalie),
         players_on_field: emptyDraft ? [] : [goalie, ...selectedPlayers].map(Number)
       };
-      let recovered=false;
-      if(DB.saveFullLineup){const saved=await DB.saveFullLineup(matchConfig,selectedPlayers.map(Number),coachIds.map(Number),expected);if(saved?.base)lineupBases.set(baseKey,saved.base);recovered=!!saved?.recovered;}
+      let recovered=false,savedConfigId;
+      if(DB.saveFullLineup){const saved=await DB.saveFullLineup(matchConfig,selectedPlayers.map(Number),coachIds.map(Number),expected);if(saved?.base)lineupBases.set(baseKey,saved.base);recovered=!!saved?.recovered;savedConfigId=saved?.id;}
       else{const matchRow=await DB.savePoolTeamMatchConfig(matchConfig);await DB.saveLineup(matchRow.id,selectedPlayers.map(Number),coachIds.map(Number));}
       // The confirmed edit base, not the current shift lines, tells us
       // whether a coach actually changed the order of the outfield slots.
@@ -2123,10 +2125,13 @@ window.NSK2App = (() => {
       // Match 1 needs pool settings both for shift regeneration and for
       // inheriting the lineup. Reuse the same read instead of fetching twice.
       const firstMatchPool = String(matchNo)==='1'&&!emptyDraft ? DB.getPool(poolId) : null;
-      // Lägg pool- och konfigurationsläsningarna parallellt efter sparningen.
-      const latestShifts=recovered?await DB.listShiftSchema(poolId,lagNo,matchNo,{fresh:true,timeoutMs:10000}):played;
-      if(recovered&&latestShifts.some(r=>r.done))throw Error('Laguppställningen är sparad, men matchen har startat. Bytesschemat ändrades inte.');
-      if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,latestShifts,firstMatchPool,{preserveExisting});else if(latestShifts.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
+      // For matches 2+, one fresh scoped read gives the settings,
+      // match config and shifts without loading the calendar or team list.
+      const source=fastLater?await DB.getSavedLineupShiftSource(poolId,lagNo,matchNo,
+        {configId:savedConfigId,team:latest?.pool?.team_id}):null;
+      const latestShifts=source?.shifts??(recovered?await DB.listShiftSchema(poolId,lagNo,matchNo,{fresh:true,timeoutMs:10000}):played);
+      if((source||recovered)&&latestShifts.some(r=>r.done))throw Error('Laguppställningen är sparad, men matchen har startat. Bytesschemat ändrades inte.');
+      if(!emptyDraft)await regenerateShiftSchemaFor(poolId,lagNo,matchNo,latestShifts,firstMatchPool,{preserveExisting,source});else if(latestShifts.length&&DB.deleteShiftSchema)await DB.deleteShiftSchema(poolId,lagNo,matchNo);
       pendingLineupShiftBuilds.delete(baseKey);
       lineupSaveFailed=false;
       if(firstMatchPool){

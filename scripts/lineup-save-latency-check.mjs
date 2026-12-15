@@ -17,17 +17,18 @@ const links=(...ids)=>ids.map(id=>({id}));
 const pool={id:10,Lag:links(11),Namn:'Test',Plats:'NSK Arena',Aktiv:true,'Antal lag':1,'Antal matcher':3,'Spelare på plan':2,Perioder:1,Periodtid:2,Bytestid:60};
 const trainingTeam={id:11,Namn:'NSK Team 18','Säsong':'2026'};
 
-async function run(app,match,swapped=false,bulkMode=null){
+async function run(app,match,swapped=false,bulkMode=null,adapterOverride=null){
  const shiftCount=bulkMode===null?2:15;
- const gamePool={...pool,Periodtid:shiftCount};
+ const gamePool={...pool,Periodtid:shiftCount,'Antal matcher':4};
  const dom=new JSDOM(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''),{url:'https://synthetic.example/laguppstallning/',runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window,$=id=>w.document.getElementById(id);
  const startingPlayers=swapped?[2,3,4,5]:[2,3];
- const configs=new Map([1,2,3].map(n=>[n,{id:100+n,Poolspel:links(10),Lagnummer:1,Matchnummer:n,Starttid:'10:0'+n,Motståndare:'Opponent '+n,Plan:'Plan 1',...(n<3?{'Antal spelare':startingPlayers.length,Målvakt:links(1),'Spelare på plan':links(1,...startingPlayers)}:{})}]));
- const entries=new Map([1,2,3].map(n=>[n,n<3?startingPlayers.map((person,i)=>({id:1000+100*n+i,Poolspel:links(10),Matchkonfiguration:links(100+n),Persontyp:'Spelare','Person-ID':person,Sorteringsordning:i+1})):[]]));
+ const populated=n=>n!==3||match===3;
+ const configs=new Map([1,2,3,4].map(n=>[n,{id:100+n,Poolspel:links(10),Lagnummer:1,Matchnummer:n,Starttid:'10:0'+n,Motståndare:'Opponent '+n,Plan:'Plan 1',...(populated(n)?{'Antal spelare':startingPlayers.length,Målvakt:links(1),'Spelare på plan':links(1,...startingPlayers)}:{})}]));
+ const entries=new Map([1,2,3,4].map(n=>[n,populated(n)?startingPlayers.map((person,i)=>({id:1000+100*n+i,Poolspel:links(10),Matchkonfiguration:links(100+n),Persontyp:'Spelare','Person-ID':person,Sorteringsordning:i+1})):[]]));
  const savedSwap=[[2,4],[3,5]];
- const shifts=new Map(swapped?[[2,savedSwap.map((ids,i)=>({id:2200+i,Poolspel:links(10),Lagnummer:1,
-   Matchnummer:2,Bytenummer:i+1,Periodnummer:1,'Tid kvar':['02:00','01:00'][i],
+ const shifts=new Map(swapped?[[match,savedSwap.map((ids,i)=>({id:2200+i,Poolspel:links(10),Lagnummer:1,
+   Matchnummer:match,Bytenummer:i+1,Periodnummer:1,'Tid kvar':['02:00','01:00'][i],
    'Spelare på plan':links(...ids),Genomfört:false}))]]:[]);
 
  const requests=[], writes=[], databaseWrites=[];
@@ -112,7 +113,7 @@ async function run(app,match,swapped=false,bulkMode=null){
   // The jsdom eval has no script URL or module loader; wire in the real
   // imported snapshot helper inside the adapter, including its internal calls.
   w.__fixtureLineupSnapshot=lineupSnapshot;
-  const adapter=read('db.js');
+  const adapter=adapterOverride||read('db.js');
   const begin=adapter.indexOf('  async function lineupBase(');
   const end=adapter.indexOf('  async function readLineupBase(',begin);
   assert(begin>=0&&end>begin);
@@ -174,7 +175,7 @@ async function run(app,match,swapped=false,bulkMode=null){
    assert.deepEqual(entries.get(match).map(r=>r['Person-ID']),startingPlayers);
    assert.deepEqual(shifts.get(match).map(r=>r['Spelare på plan'].map(x=>x.id)),savedSwap,'manual Byt plats assignments must survive a time-only edit');
    assert.deepEqual(writes,[['lineup',match]],'the save must not issue a shift write');
-   return;
+   return {ms:elapsed,gets:requests.filter(r=>r.startsWith('GET ')).length,posts:writes.length,requests,databaseWrites};
   }
   assert.equal(entries.get(match)[0]['Person-ID'],4);
   assert.equal(shifts.get(match).length,shiftCount);
@@ -183,7 +184,7 @@ async function run(app,match,swapped=false,bulkMode=null){
    assert.deepEqual(entries.get(2),untouched,'independent Match 2 remains unchanged');
    assert.equal(entries.get(3)[0]['Person-ID'],4,'untouched Match 3 inherits Match 1');
    assert.equal(configs.get(3).Motståndare,'Opponent 3','its match metadata is preserved');
-  }else assert.deepEqual(writes,[['lineup',2],['shifts',2]]);
+  }else assert.deepEqual(writes,[['lineup',match],['shifts',match]]);
   return {ms:elapsed,gets:requests.filter(r=>r.startsWith('GET ')).length,posts:writes.length,requests,databaseWrites};
  }finally{w.close();globalThis.fetch=originalFetch;}
 }
@@ -195,6 +196,23 @@ if(process.env.NSK_TEST_BULK_SAVE==='1'){
   for(let i=0;i<samples;i++)observations.push(await run(read('app.js'),1,false,bulk));
   assert.deepEqual(observations[0].databaseWrites,bulk?[['POST',15],['POST',15]]:Array(30).fill(['POST',1]));
   console.log(JSON.stringify({bulk,match:1,milliseconds:observations.map(r=>r.ms),databaseWrites:observations[0].databaseWrites}));
+ }
+}else if(process.env.NSK_TEST_LATER_MATCH_SAVE==='1'){
+ const baseline=process.argv[2]&&process.argv[3]?[['before',readFileSync(process.argv[2],'utf8'),readFileSync(process.argv[3],'utf8')]]:[];
+ for(const [version,app,adapter] of [...baseline,['current',read('app.js'),null]]){
+  for(const match of [2,3,4]){
+   const observations=[];
+   for(let i=0;i<samples;i++)observations.push(await run(app,match,false,true,adapter));
+   const summary={version,match,medianMs:observations.map(r=>r.ms).sort((a,b)=>a-b)[Math.floor(samples/2)],requests:observations[0].requests};
+   if(version==='current'){
+    assert.deepEqual(summary.requests,[
+     'GET /api/match-view-snapshot','POST /api/poolspel/10/lineup',
+     'GET /api/match-view-snapshot','GET /api/laguppstallningar','POST /api/bytesschema/save'
+    ],'no calendar or redundant team/config lookup on the save path');
+    await run(app,match,true,null,adapter);
+   }
+   console.log(JSON.stringify(summary));
+  }
  }
 }else if(process.env.NSK_TEST_PRESERVE_SWAP==='1'){
  await run(read('app.js'),2,true);
