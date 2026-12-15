@@ -94,6 +94,11 @@ var ShiftLock = class {
       if (body?.action === "scheduleCreate") return this.scheduleCreate(body);
       if (body?.action === "calendarPoolCreate") return this.calendarPoolCreate(body);
       if (body?.action === "done") return this.done(body);
+      if (body?.action === "markStarted" || body?.action === "swapStatus") {
+        if (!this.storage) return json({ok:false,error:"Matchlås saknas"},503);
+        if (body.action === "markStarted") await this.storage.put("matchStarted", true);
+        return json({ok:true,started:await this.storage.get("matchStarted")===true,retime:!!await this.storage.get("retimePlan")});
+      }
       return json({ ok: false, error: "Ogiltig \xE5tg\xE4rd" }, 400);
     }, "operation");
     const result = this.queue.then(operation);
@@ -304,6 +309,10 @@ var ShiftLock = class {
       const pool = await pr.json();      const owner = await createPoolOwnerResolver(this.env)({ shiftRowId: id });
       const team = { id: Number(owner.baserowTeamRowId) };
       if (owner.poolId !== poolId || !ids(pool.Lag).includes(team.id)) return reply({ ok: false, error: "Fel lag" }, 403);
+      // Successful play cannot become editable if all checks are later undone.
+      if ((done||row["Genomf\xF6rt"]===true)&&matchNo>1&&matchNo<=4&&this.storage) {
+        await this.storage.put("matchStarted", true);
+      }
       if (row["Genomf\xF6rt"] === done) return reply({ ok: true, row });
       const wr = await fetch(`${base}${TABLES.bytesschema}/${id}/?user_field_names=true`, { method: "PATCH", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ "Genomf\xF6rt": done }) });
       if (!wr.ok) return reply({ ok: false, error: "Kunde inte \xE4ndra byte" }, 502);

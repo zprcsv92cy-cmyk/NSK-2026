@@ -2548,6 +2548,96 @@ window.NSK2App = (() => {
     window.setInterval(refreshShiftDoneMarks, 5000);
   }
 
+  function wireShiftSwap(poolId, lagNo, pool, playerMap) {
+    const button=byId('shiftSwapButton'),panel=byId('shiftSwapPanel');
+    if(!button||!panel)return;
+    const context=poolId+':'+lagNo;
+    if(button.dataset.context!==context){
+      panel.hidden=true; button.hidden=true; button.setAttribute('aria-expanded','false'); button.dataset.context=context;
+    }
+    if(!(pool?.active&&DB.poolShiftSwap&&window.Auth?.can?.('lineup'))){button.hidden=true;panel.hidden=true;return;}
+    const current=()=>button.isConnected&&button.dataset.context===context&&
+      poolId===sessionStorage.getItem('nsk2_pool_id')&&lagNo===(sessionStorage.getItem('nsk2_lag_nr')||'1');
+    const renderToken={};button.shiftSwapRenderToken=renderToken;
+    void DB.hasPoolShiftSwap?.().then(enabled=>{
+      if(current()&&button.shiftSwapRenderToken===renderToken){button.hidden=!enabled;if(!enabled)panel.hidden=true;}
+    });
+    button.onclick=async()=>{
+      if(!panel.hidden){byId('shiftSwapCancel').click();return;}
+      const first=byId('shiftSwapFirst'), second=byId('shiftSwapSecond'),
+        choices=byId('shiftSwapMatches'), preview=byId('shiftSwapPreview'), save=byId('shiftSwapSave'),
+        cancel=byId('shiftSwapCancel'), totals=byId('shiftSwapTotals');
+      const status=text=>setText('shiftSwapStatus',text);
+      let inspection=null, draft=null, busy=false;
+      const active=()=>current()&&!panel.hidden;
+      const reset=()=>{draft=null;save.disabled=true;totals.hidden=true;totals.replaceChildren();};
+      const controls=()=>{
+        first.disabled=second.disabled=busy||!inspection;
+        for(const box of choices.querySelectorAll('input'))box.disabled=busy||box.dataset.locked==='1';
+        preview.disabled=busy||!inspection||!choices.querySelector('input:not([data-locked="1"])');
+        cancel.disabled=busy; save.disabled=busy||!draft;
+      };
+      panel.hidden=false;button.setAttribute('aria-expanded','true');
+      first.replaceChildren();second.replaceChildren();choices.replaceChildren();reset();
+      busy=true;controls();status('Kontrollerar vilka matcher som går att ändra…');
+      cancel.onclick=()=>{if(busy)return;panel.hidden=true;button.setAttribute('aria-expanded','false');button.focus();};
+      const selected=()=>({revision:inspection.revision,players:[Number(first.value),Number(second.value)],matches:[...choices.querySelectorAll('input:checked')].map(x=>Number(x.value))});
+      for(const field of [first,second,choices])field.onchange=()=>{reset();status('');};
+      const name=id=>playerMap[String(id)]||'Spelare '+id;
+      preview.onclick=async()=>{
+        if(!active()||busy||!inspection)return;
+        const change=selected();reset();
+        if(!change.players.every(Boolean)||change.players[0]===change.players[1]||!change.matches.length){
+          status('Välj två olika utespelare och minst en match.');return;
+        }
+        busy=true;controls();status('Räknar planerad speltid…');
+        try {
+          const result=await DB.poolShiftSwap(poolId,lagNo,{mode:'preview',...change});
+          if(!active())return;
+          for(const [id,seconds] of result.seconds) {
+            const item=document.createElement('li');
+            item.textContent=name(id)+': '+Math.floor(seconds/60)+' min '+String(seconds%60).padStart(2,'0')+' s';
+            totals.append(item);
+          }
+          totals.hidden=false;
+          if(!result.changes)status('De två spelarna har samma byten i de valda matcherna.');
+          else if(result.equal){draft=change;status('Alla får lika lång planerad speltid. Du kan spara bytet.');}
+          else if(result.compensation?.length)status('Speltiden blir ojämn. Markera även '+result.compensation.map(n=>'match '+n).join(' och ')+' för att jämna ut den.');
+          else status('Speltiden blir ojämn med de här valen. Inget har sparats.');
+        }catch(error){if(active())status(error.message);}
+        finally{busy=false;if(active())controls();}
+      };
+      save.onclick=async()=>{
+        if(!active()||busy||!draft)return;
+        const change=draft;busy=true;reset();controls();status('Sparar valda matcher…');
+        try {
+          await DB.poolShiftSwap(poolId,lagNo,{mode:'save',...change});
+          if(!active())return;
+          busy=false;controls();cancel.click();await renderShiftSchema(true);
+          if(current())setText('shiftMsg','Bytet är sparat för '+change.matches.map(n=>'match '+n).join(' och ')+'.');
+        }catch(error){if(active())status(error.message);}
+        finally{busy=false;if(active())controls();}
+      };
+      try {
+        inspection=await DB.poolShiftSwap(poolId,lagNo,{mode:'inspect'});
+        if(!active())return;
+        for(const select of [first,second]){
+          select.append(new Option('Välj spelare',''));
+          for(const id of inspection.players)select.append(new Option(name(id),String(id)));
+        }
+        for(const match of inspection.matches){
+          const label=document.createElement('label'), box=document.createElement('input');
+          label.className='shift-swap-match';box.type='checkbox';box.value=match.no;
+          if(match.lock)box.dataset.locked='1';
+          label.append(box,document.createTextNode('Match '+match.no+(match.lock?' · '+match.lock:'')));
+          choices.append(label);
+        }
+        status(inspection.matches.some(m=>!m.lock)?'':'Ingen kommande match går att ändra.');
+      }catch(error){if(active())status(error.message);}
+      finally{busy=false;if(active())controls();}
+    };
+  }
+
   async function initBytesschemaPage() {
     return DB.withReadSnapshot?DB.withReadSnapshot(()=>initShiftPageData()):initShiftPageData();
   }
@@ -2692,6 +2782,7 @@ window.NSK2App = (() => {
     const readiness=pool?.active===false?'Avslutat poolspel · Läs- och utskriftsvy':!row?.goalie_player_id?'Laguppställningen saknar målvakt. Öppna Laguppställning för denna match.':expected.size!==Number(row.player_count)?'Laguppställningen saknar spelarval. Öppna Laguppställning för denna match.':outdated?'Bytesschemat behöver räknas om enligt aktuell bytestid.':valid?'Matchen är förberedd · Målvakt, spelare och bytesschema finns.':'Kontrollera matchens spelarval och bytesschema. De sparade uppgifterna stämmer inte överens.';
     setText('matchReadiness',readiness);
     const playerMap=Object.fromEntries(players.map(p=>[String(p.id),p.full_name]));
+    if(byId('shiftSwapButton'))wireShiftSwap(poolId,lagNo,pool,playerMap);
     setText('poolFlowContext',`${pool?.place||pool?.title||'Poolspel'} · ${pool?.pool_date||''} · Lag ${lagNo} · Match ${matchNo}`);
     materialLoad.then(result=>{if(!isCurrent())return;setText('shiftEquipmentName',result.error?'Kunde inte hämtas':result.data.name||'—');});
     wrap?.setAttribute('aria-busy','false');
@@ -2712,7 +2803,13 @@ window.NSK2App = (() => {
     setActiveShiftTeamButton(lagNo);
     setActiveShiftMatchButton(matchNo);
     const openMatch=byId('openMatchView');
-    if(openMatch){openMatch.textContent=pool?.active===false?'Visa matchvy':rows.some(r=>r.done)?'Återgå till matchvy':'Starta match '+matchNo;openMatch.setAttribute('aria-disabled',String(!rows.length));openMatch.onclick=async event=>{event.preventDefault();if(shiftToggleSaving||pendingShiftChecks(shiftContext()).length)return;try{if(!rows.length)throw Error('Spara laguppställning och skapa bytesschema först.');if(pool?.active!==false&&!rows.some(r=>r.done)&&DB.assertMatchReady)await DB.assertMatchReady(poolId,lagNo,matchNo);(window.NSKNavigate||((url)=>{location.href=url;}))('../matchvy/');}catch(error){setText('shiftMsg',error.message);}};}
+    if(openMatch){openMatch.textContent=pool?.active===false?'Visa matchvy':rows.some(r=>r.done)?'Återgå till matchvy':'Starta match '+matchNo;openMatch.setAttribute('aria-disabled',String(!rows.length));openMatch.onclick=async event=>{event.preventDefault();if(shiftToggleSaving||pendingShiftChecks(shiftContext()).length)return;try{if(!rows.length)throw Error('Spara laguppställning och skapa bytesschema först.');if(pool?.active!==false&&!rows.some(r=>r.done)&&DB.assertMatchReady){
+      await DB.assertMatchReady(poolId,lagNo,matchNo);
+      if(Number(matchNo)>1&&Number(matchNo)<=4&&window.Auth?.can?.('shifts')&&DB.markPoolMatchStarted&&await DB.hasPoolShiftSwap?.()){
+        try{await DB.markPoolMatchStarted(poolId,lagNo,matchNo);}
+        catch(error){if(error.status!==404&&error.status!==405)throw error;}
+      }
+    }(window.NSKNavigate||((url)=>{location.href=url;}))('../matchvy/');}catch(error){setText('shiftMsg',error.message);}};}
     if(!wrap)return;
     if (!rows.length) {
       // Saknat schema: återskapa bara den valda matchen, aldrig andra matcher.
