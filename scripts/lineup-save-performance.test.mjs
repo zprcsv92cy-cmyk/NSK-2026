@@ -23,7 +23,7 @@ function fixture({opposing=[],played=false}={}){
  },cleanUUID:x=>String(x),lineupBases:new Map([['10:1:3',base]]),lineupBaseKey:(...xs)=>xs.join(':'),lineupIncomplete:false,lineupSaveFailed:false,
  byId:()=>({value:'3'}),sessionStorage:{getItem:key=>key==='nsk2_pool_id'?'10':'1'},
  setText:(k,v)=>messages[k]=v,async regenerateShiftSchemaFor(){}};
- vm.runInNewContext(validation+lineup+';globalThis.save=saveLaguppstallningMatchConfigInternal;',context);
+ vm.runInNewContext('const pendingLineupShiftBuilds=new Set();'+validation+lineup+';globalThis.save=saveLaguppstallningMatchConfigInternal;',context);
  const draft={poolId:'10',lagNo:'1',matchNo:'3',goalie:'1',playerCount:1,players:['2'],coachIds:[],startTime:'10:00',opponent:'Away',plan:'Plan 1'};
  return {context,calls,writes,messages,base,draft};
 }

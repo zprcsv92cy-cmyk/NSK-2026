@@ -55,7 +55,7 @@ test('empty match survives create, reload and repeated save through app, adapter
   Object.assign(context, { lineupBases:new Map(),lineupBaseKey:(...ids)=>ids.join(':'),DB: window.DB, sessionStorage: { getItem: key => key === 'nsk2_pool_id' ? '3' : '1' },
     byId: () => ({ value: '8' }), setText: (id, value) => messages.push([id, value]),
     validateUniquePlayersPerMatch: async () => '' });
-  vm.runInContext(app.slice(start, end) + '\nthis.saveMatch = saveLaguppstallningMatchConfigInternal;', context);
+  vm.runInContext('const pendingLineupShiftBuilds=new Set();'+app.slice(start, end) + '\nthis.saveMatch = saveLaguppstallningMatchConfigInternal;', context);
   const snapshot = { poolId: '3', lagNo: '1', matchNo: '8', goalie: '', playerCount: 3, players: ['', '', ''],
     coachIds: [], startTime: '10:00', opponent: 'Fixture', plan: 'Plan 1' };
   try {
