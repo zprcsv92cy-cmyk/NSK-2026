@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import {parseChangingRooms,fetchChangingRooms,runChangingRoomCheck,refreshChangingRooms} from '../worker/rbok-changing-rooms.js';
 const context={};vm.runInNewContext(readFileSync(new URL('../changing-rooms.js',import.meta.url),'utf8'),context);
 const match=context.NSKChangingRooms.match;
-const row=(team='NSK 18',room='10',day='Sön 25 Okt')=>`<tr><td>${day}</td><td>12:45 - 15:30</td><td>Rosvalla / Lilla ishallen / Omkl. ${room}</td><td>Nyk&#xF6;pings Sportklubb <div>${team}</div></td><td>Ishockey</td></tr>`;
+const row=(team='NSK 18',room='10',day='Sön 25 Okt',assignedTo='Ishockey',hall='Lilla')=>`<tr><td>${day}</td><td>12:45 - 15:30</td><td>Rosvalla / ${hall} ishallen / Omkl. ${room}</td><td>Nyk&#xF6;pings Sportklubb <div>${team}</div></td><td>${assignedTo}</td></tr>`;
 const board=(...rows)=>'<table><tbody>'+rows.join('')+'</tbody></table>';
 test('board entities, dates and explicit Team 18 are parsed; other teams and generic club ignored',()=>{
  const rows=parseChangingRooms(board(row(),row('J18 Allettan'),row(''),row('NSK 16, NSK 15'),row('NSK 18','11')),'2026-10-25');
@@ -68,4 +68,16 @@ test('shared NSK 18 and NSK 17 bookings include both rooms without matching J18 
  const rows=parseChangingRooms(board(row('NSK 18, NSK 17','4','Tis 27 Okt'),row('NSK 17, NSK 18','5','Tis 27 Okt'),row('J18, NSK 17'),row('NSK 180, NSK 17')),'2026-10-26');
  assert.deepEqual(rows.map(item=>item.room),['4','5']);
  assert.equal(match(rows,'2026-10-27','Lilla Hallen','13:45–15:00'),' Omkl. 4 och 5');
+});
+
+test('Rbok Thursday spelling and room-specific team assignment match the live board format',()=>{
+ const rows=parseChangingRooms(board(
+  row('NSK 19, NSK 18','1','Tors 17 Dec','NSK 19','Stora'),
+  row('NSK 19, NSK 18','3','Tors 17 Dec','NSK 18','Stora'),
+  row('NSK 19, NSK 18','4','Tors 17 Dec','J18','Stora'),
+  row('NSK 19','5','Tors 17 Dec','NSK 18','Stora')
+ ),'2026-12-16');
+ assert.deepEqual(rows.map(item=>item.room),['3']);
+ assert.equal(match(rows,'2026-12-17','Stora hallen','13:45–15:00'),' Omkl. 3');
+ assert.equal(match(rows,'2026-12-17','Lilla hallen','13:45–15:00'),'');
 });

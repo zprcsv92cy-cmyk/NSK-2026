@@ -11,11 +11,14 @@ export function parseChangingRooms(html,today){
  for(const row of html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
   const cells=Array.from(row[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi),m=>clean(m[1]));
   if(cells.length!==5)continue;
-  const [date,time,resource,bookedBy]=cells;
+  const [date,time,resource,bookedBy,assignedTo]=cells;
   // A generic NSK booking or J18 is insufficient evidence for Team 18.
   const club=bookedBy.match(/^Nyköpings Sportklubb\s+(.+)$/iu);
   if(!club||!club[1].split(/\s*,\s*/).some(squad=>/^NSK\s*18$/iu.test(squad)))continue;
-  const day=date.match(/^(?:mån|tis|ons|tor|fre|lör|sön)\s+(\d{1,2})\s+([a-zåäö]+)$/iu);
+  // Rbok lists all booked teams in the fourth column, but the fifth can
+  // identify which of those teams actually gets this particular room.
+  if(assignedTo&&!/^ishockey$/iu.test(assignedTo)&&!assignedTo.split(/\s*,\s*/).some(squad=>/^NSK\s*18$/iu.test(squad)))continue;
+  const day=date.match(/^(?:mån|tis|ons|tors?|fre|lör|sön)\s+(\d{1,2})\s+([a-zåäö]+)$/iu);
   const span=time.match(/^(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})$/);
   const location=resource.match(/^Rosvalla\s*\/\s*(Lilla|Stora) ishallen\s*\/\s*Omkl\.\s*(\d{1,2}(?:\s*[A-B])?)$/iu);
   if(!day||!span||!location)continue;
@@ -32,7 +35,7 @@ export function parseChangingRooms(html,today){
 }
 export async function fetchChangingRooms(fetcher=fetch,cache=globalThis.caches?.default,now=new Date()){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
- const key=new Request(upstream+'&nsk_cache_date='+today);
+ const key=new Request(upstream+'&nsk_cache_version=2&nsk_cache_date='+today);
  if(cache){const hit=await cache.match(key);if(hit)return hit.json();}
  const response=await fetcher(upstream,{redirect:'manual',signal:AbortSignal.timeout(10000),headers:{Accept:'text/html'}});
  if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))throw Error('Board unavailable');
@@ -42,7 +45,7 @@ export async function fetchChangingRooms(fetcher=fetch,cache=globalThis.caches?.
  if(cache)await cache.put(key,Response.json(data,{headers:{'cache-control':'public, max-age=120'}}));
  return data;
 }
-const snapshotKey='rbok:team18:rooms:v1';
+const snapshotKey='rbok:team18:rooms:v2';
 export async function readChangingRooms(env,now=new Date()){
  if(env.NSK_ISOLATED_MODE==='true')return {ok:true,bookings:[]};
  const saved=await env.NSK_TRAINERS?.get(snapshotKey,'json');
