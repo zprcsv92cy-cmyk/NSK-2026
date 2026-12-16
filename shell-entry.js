@@ -4,9 +4,10 @@
  // User administration uses native document scrolling for iOS form editing.
  const standalone=window.navigator?.standalone===true||window.matchMedia?.('(display-mode: standalone)')?.matches===true;
  const nativePath=new URL(standalone?'startsida/anvandare/':'anvandare/',root).pathname;
- const nativeUsers=window.parent===window&&[new URL('anvandare/',root).pathname,new URL('startsida/anvandare/',root).pathname].includes(location.pathname);
+ const normalizedPath=location.pathname.replace(/\/index\.html$/,'/');
+ const nativeUsers=window.parent===window&&[new URL('anvandare/',root).pathname,new URL('startsida/anvandare/',root).pathname].includes(normalizedPath);
  if(nativeUsers){
-  if(standalone&&location.pathname!==nativePath){location.replace(new URL(nativePath+location.search,location.origin).href);return;}
+  if(standalone&&location.pathname!==nativePath){location.replace(new URL(nativePath+location.search+location.hash,location.origin).href);return;}
   document.documentElement.dataset.nskNativeForm='true';
   if(standalone)document.addEventListener('click',event=>{
    const link=event.target.closest?.('a[href]');if(event.defaultPrevented||!link||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||link.target||link.hasAttribute('download'))return;
