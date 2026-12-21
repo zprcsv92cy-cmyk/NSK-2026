@@ -81,3 +81,15 @@ test('Rbok Thursday spelling and room-specific team assignment match the live bo
  assert.equal(match(rows,'2026-12-17','Stora hallen','13:45–15:00'),' Omkl. 3');
  assert.equal(match(rows,'2026-12-17','Lilla hallen','13:45–15:00'),'');
 });
+
+test('NSK 18 in Lilla Hallen uses both explicitly assigned Stadion rooms from the 21 Dec board',()=>{
+ const stadium=(team,number,day='Mån 21 Dec')=>row(team,number,day)
+  .replace('12:45 - 15:30','17:35 - 20:00')
+  .replace('Lilla ishallen / Omkl.','Stadion Omkl.');
+ const rows=parseChangingRooms(board(stadium('NSK 18','18'),stadium('NSK 18','17'),stadium('NSK 16, NSK 15','19'),stadium('J18','20'),stadium('NSK 18','21','Tis 22 Dec')),'2026-12-21');
+ assert.deepEqual(rows.slice(0,2).map(b=>[b.hall,b.room]),[['stadion','18'],['stadion','17']]);
+ assert.equal(rows.length,3);
+ assert.equal(match(rows,'2026-12-21','Lilla Hallen','18:20–19:20'),' · Stadion omkl. 17 och 18');
+ assert.equal(match(rows,'2026-12-21','Lilla Hallen','18:20–20:05'),'');
+ assert.equal(match(rows,'2026-12-21','Stadion','18:20–19:20'),'');
+});

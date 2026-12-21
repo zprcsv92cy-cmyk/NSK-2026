@@ -21,7 +21,8 @@ export function parseChangingRooms(html,today){
   const day=date.match(/^(?:mån|tis|ons|tors?|fre|lör|sön)\s+(\d{1,2})\s+([a-zåäö]+)$/iu);
   const span=time.match(/^(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})$/);
   const location=resource.match(/^Rosvalla\s*\/\s*(Lilla|Stora) ishallen\s*\/\s*Omkl\.\s*(\d{1,2}(?:\s*[A-B])?)$/iu);
-  if(!day||!span||!location)continue;
+  const stadium=resource.match(/^Rosvalla\s*\/\s*Stadion\s+Omkl\.\s*(\d{1,2}(?:\s*[A-B])?)$/iu);
+  if(!day||!span||(!location&&!stadium))continue;
   const month=months.indexOf(day[2].toLocaleLowerCase('sv-SE').slice(0,3));
   if(month<0)continue;
   const dates=[-1,0,1].map(offset=>new Date(Date.UTC(anchor.getUTCFullYear()+offset,month,Number(day[1]),12)))
@@ -29,13 +30,13 @@ export function parseChangingRooms(html,today){
   if(dates.length!==1)continue;
   const minutes=t=>/^\d{2}:\d{2}$/.test(t)&&Number(t.slice(0,2))<24&&Number(t.slice(3))<60?Number(t.slice(0,2))*60+Number(t.slice(3)):NaN;
   if(!(minutes(span[1])<minutes(span[2])))continue;
-  result.push({date:dates[0].toISOString().slice(0,10),hall:location[1].toLocaleLowerCase('sv-SE')+' hallen',startTime:span[1],endTime:span[2],room:location[2].replace(/\s+/g,'').toUpperCase()});
+  result.push({date:dates[0].toISOString().slice(0,10),hall:stadium?'stadion':location[1].toLocaleLowerCase('sv-SE')+' hallen',startTime:span[1],endTime:span[2],room:(stadium?stadium[1]:location[2]).replace(/\s+/g,'').toUpperCase()});
  }
  return result;
 }
 export async function fetchChangingRooms(fetcher=fetch,cache=globalThis.caches?.default,now=new Date()){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
- const key=new Request(upstream+'&nsk_cache_version=2&nsk_cache_date='+today);
+ const key=new Request(upstream+'&nsk_cache_version=3&nsk_cache_date='+today);
  if(cache){const hit=await cache.match(key);if(hit)return hit.json();}
  const response=await fetcher(upstream,{redirect:'manual',signal:AbortSignal.timeout(10000),headers:{Accept:'text/html'}});
  if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))throw Error('Board unavailable');
@@ -45,7 +46,7 @@ export async function fetchChangingRooms(fetcher=fetch,cache=globalThis.caches?.
  if(cache)await cache.put(key,Response.json(data,{headers:{'cache-control':'public, max-age=120'}}));
  return data;
 }
-const snapshotKey='rbok:team18:rooms:v2';
+const snapshotKey='rbok:team18:rooms:v3';
 export async function readChangingRooms(env,now=new Date()){
  if(env.NSK_ISOLATED_MODE==='true')return {ok:true,bookings:[]};
  const saved=await env.NSK_TRAINERS?.get(snapshotKey,'json');
