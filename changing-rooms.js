@@ -4,9 +4,16 @@
  function match(bookings,date,hall,time){
   const span=String(time||'').match(/^(\d{2}:\d{2})[–-](\d{2}:\d{2})$/);
   if(!span||!(minutes(span[1])<minutes(span[2])))return '';
-  const candidates=bookings.filter(b=>b.date===date&&hallKey(b.hall)===hallKey(hall)&&minutes(b.startTime)<=minutes(span[1])&&minutes(b.endTime)>=minutes(span[2]));
-  const rooms=[...new Set(candidates.map(b=>b.room))];
-  return rooms.length>=1&&rooms.length<=2&&rooms.every(room=>/^\d{1,2}[AB]?$/.test(room))?' Omkl. '+rooms.sort((a,b)=>a.localeCompare(b,'sv-SE',{numeric:true})).join(' och '):'';
+  const rink=hallKey(hall);
+  if(!['lilla hallen','stora hallen'].includes(rink))return '';
+  const candidates=bookings.filter(b=>b.date===date&&minutes(b.startTime)<=minutes(span[1])&&minutes(b.endTime)>=minutes(span[2]));
+  const onSite=candidates.filter(b=>hallKey(b.hall)===rink);
+  const atStadium=candidates.filter(b=>hallKey(b.hall)==='stadion');
+  const roomsFor=items=>[...new Set(items.map(b=>b.room))].sort((a,b)=>a.localeCompare(b,'sv-SE',{numeric:true}));
+  const rinkRooms=roomsFor(onSite),stadiumRooms=roomsFor(atStadium),all=[...rinkRooms,...stadiumRooms];
+  if(!all.length||all.length>2||!all.every(room=>/^\d{1,2}[AB]?$/.test(room)))return '';
+  return (rinkRooms.length?' Omkl. '+rinkRooms.join(' och '):'')+
+    (stadiumRooms.length?' · Stadion omkl. '+stadiumRooms.join(' och '):'');
  }
  function render(root,data){
   if(!root)return;
